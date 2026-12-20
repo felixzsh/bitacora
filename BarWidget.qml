@@ -229,8 +229,6 @@ BarWidget {
         onPressed: function (b) {
             if (b === Qt.RightButton) {
                 root.syncSetting("iconOnly", !root.iconOnly)
-            } else if (b === Qt.MiddleButton) {
-                if (root.service) root.service.refresh()
             } else {
                 root.popupOpen = !root.popupOpen
             }
@@ -780,31 +778,18 @@ BarWidget {
             }
 
             // ---- Footer ------------------------------------------------
-            RowLayout {
-                visible: root.dataVisible
+            Text {
+                visible: root.dataVisible && !!root.today
+                    && Number(root.today.afk_seconds) > 0
                 width: parent.width
-
-                Text {
-                    textFormat: Text.PlainText
-                    text: {
-                        if (!root.today) return ""
-                        var afk = Number(root.today.afk_seconds) || 0
-                        return afk > 0
-                            ? strings.t("panel.afkTime").arg(root.fmtDuration(afk))
-                            : ""
-                    }
-                    color: root.dimText
-                    font.family: Style.font.family
-                    font.pixelSize: Style.font.caption
-                }
-                Item { Layout.fillWidth: true }
-                Text {
-                    textFormat: Text.PlainText
-                    text: strings.t("panel.hint")
-                    color: root.dimText
-                    font.family: Style.font.family
-                    font.pixelSize: Style.font.caption
-                }
+                textFormat: Text.PlainText
+                text: root.today
+                    ? strings.t("panel.afkTime").arg(
+                        root.fmtDuration(root.today.afk_seconds))
+                    : ""
+                color: root.dimText
+                font.family: Style.font.family
+                font.pixelSize: Style.font.caption
             }
         }
     }

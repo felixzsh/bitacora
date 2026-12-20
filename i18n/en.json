@@ -18,7 +18,6 @@
   "panel.noData": "No data yet",
   "panel.noDataHint": "ActivityWatch is reachable, but the watcher has not reported a window yet.",
   "panel.other": "Other",
-  "panel.hint": "Middle-click to refresh",
   "insights.longest": "Longest session",
   "insights.switches": "Switches",
   "insights.peakHour": "Peak hour",

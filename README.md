@@ -36,7 +36,6 @@ for the ActivityWatch server.
 
 - Left click: open or close the panel
 - Right click: toggle icon-only mode
-- Middle click: refresh now
 
 ## Configuration
 

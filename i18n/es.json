@@ -18,7 +18,6 @@
   "panel.noData": "Aún sin datos",
   "panel.noDataHint": "ActivityWatch responde, pero el watcher todavía no ha reportado ninguna ventana.",
   "panel.other": "Otras",
-  "panel.hint": "Clic medio para actualizar",
   "insights.longest": "Sesión más larga",
   "insights.switches": "Cambios",
   "insights.peakHour": "Hora pico",
