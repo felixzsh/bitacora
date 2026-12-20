@@ -20,6 +20,7 @@ pub struct AppOut {
     pub category: String,
     pub label: String,
     pub color: String,
+    pub by_category: Vec<CategoryOut>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -561,12 +562,14 @@ fn build_selection(
                 .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
                 .unwrap_or((&usize::MAX, &0));
             let (id, label, color, _) = cfg.categories.info(best_cat);
+            let by_category = category_outputs(&cats, &cfg.categories);
             AppOut {
                 app,
                 seconds: secs(ms),
                 category: id.to_string(),
                 label: label.to_string(),
                 color: color.to_string(),
+                by_category,
             }
         })
         .collect();
@@ -830,12 +833,14 @@ pub fn build_report(
                 .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
                 .unwrap_or((&usize::MAX, &0));
             let (id, label, color, _) = cfg.categories.info(best_cat);
+            let by_category = category_outputs(&cats, &cfg.categories);
             AppOut {
                 app,
                 seconds: secs(ms),
                 category: id.to_string(),
                 label: label.to_string(),
                 color: color.to_string(),
+                by_category,
             }
         })
         .collect();
@@ -1306,6 +1311,8 @@ match_apps = ["^lock$"]
         assert_eq!(sel.categories[0].seconds, 2700.0);
         assert_eq!(sel.apps[0].app, "code");
         assert_eq!(sel.apps[0].seconds, 2700.0);
+        assert_eq!(sel.apps[0].by_category[0].id, "dev");
+        assert_eq!(sel.apps[0].by_category[0].seconds, 2700.0);
         assert_eq!(sel.longest_session_seconds, 1800.0);
         assert_eq!(sel.switches, 0);
 

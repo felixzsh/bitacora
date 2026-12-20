@@ -38,7 +38,8 @@ for the ActivityWatch server.
 - Right click: toggle icon-only mode
 - In the panel: **Day | Week | Month** and the arrows pick the chart range;
   click a bar to filter categories, apps and insights to that hour/day, click
-  it again to clear the filter
+  it again to clear the filter; click a ring slice to filter Top apps to that
+  category (click again to clear)
 
 ## Configuration
 

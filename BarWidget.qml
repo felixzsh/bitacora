@@ -71,6 +71,8 @@ BarWidget {
     property var previewReport: null
     readonly property var today: root.report && root.report.today
         ? root.report.today : null
+    // Set by clicking a ring slice; filters Top apps only.
+    property string categoryFilter: ""
     readonly property var selection: root.service ? root.service.selection : null
     readonly property var stats: root.selection ? root.selection : root.today
     readonly property var categories: root.stats && root.stats.categories
@@ -81,10 +83,10 @@ BarWidget {
         ? Number(root.today.total_seconds || 0) : 0
     readonly property real statsTotal: root.stats
         ? Number(root.stats.total_seconds || 0) : 0
-    readonly property var topApps: Format.topApps(root.apps, 6)
-    readonly property real maxApp: root.apps.length > 0
-        ? Number(root.apps[0].seconds || 0) : 0
-    readonly property real otherSeconds: Format.restAppsSeconds(root.apps, 6)
+    readonly property var topApps: Format.topApps(root.filteredApps, 6)
+    readonly property real maxApp: root.filteredApps.length > 0
+        ? Number(root.filteredApps[0].seconds || 0) : 0
+    readonly property real otherSeconds: Format.restAppsSeconds(root.filteredApps, 6)
     readonly property var appList: {
         var out = []
         var top = root.topApps || []
@@ -142,6 +144,7 @@ BarWidget {
             var start = acc / total
             acc += secs
             out.push({
+                id: list[j].id,
                 label: Format.safeText(list[j].label || list[j].id, 28),
                 color: root.colorFor(list[j].color, Commons.Color.accent),
                 seconds: secs,
@@ -149,6 +152,53 @@ BarWidget {
                 endFrac: acc / total
             })
         }
+        return out
+    }
+    readonly property string activeCategory: {
+        if (!root.categoryFilter)
+            return ""
+        var slices = root.categorySlices
+        for (var i = 0; i < slices.length; ++i)
+            if (slices[i].id === root.categoryFilter)
+                return root.categoryFilter
+        return ""
+    }
+    readonly property var filteredApps: {
+        var list = root.apps || []
+        var cat = root.activeCategory
+        if (!cat)
+            return list
+        var meta = root.categoryMeta(cat)
+        var out = []
+        for (var i = 0; i < list.length; ++i) {
+            var app = list[i]
+            var secs = 0
+            var by = app.by_category
+            if (by && by.length) {
+                for (var j = 0; j < by.length; ++j) {
+                    if (by[j].id === cat) {
+                        secs = Number(by[j].seconds) || 0
+                        break
+                    }
+                }
+            } else if (app.category === cat) {
+                secs = Number(app.seconds) || 0
+            }
+            if (secs > 0) {
+                out.push({
+                    app: app.app,
+                    seconds: secs,
+                    category: cat,
+                    label: meta.label,
+                    color: meta.color,
+                    isOther: false
+                })
+            }
+        }
+        out.sort(function (a, b) {
+            return (b.seconds || 0) - (a.seconds || 0)
+                || String(a.app).localeCompare(String(b.app))
+        })
         return out
     }
     readonly property bool dataVisible: !!root.report && root.report.available === true
@@ -297,6 +347,50 @@ BarWidget {
 
     function colorFor(hex, fallback) {
         return Format.validColor(hex) ? hex : fallback
+    }
+
+    function categoryMeta(id) {
+        var list = root.categories || []
+        for (var i = 0; i < list.length; ++i) {
+            if (list[i].id === id) {
+                return {
+                    label: String(list[i].label || list[i].id),
+                    color: root.colorFor(list[i].color, Commons.Color.accent)
+                }
+            }
+        }
+        return { label: String(id || ""), color: Commons.Color.accent }
+    }
+
+    function ringSliceAt(mx, my) {
+        var list = root.categorySlices
+        if (!list || list.length === 0)
+            return -1
+        var cx = root.ringSize / 2
+        var cy = root.ringSize / 2
+        var dx = mx - cx
+        var dy = my - cy
+        var dist = Math.sqrt(dx * dx + dy * dy)
+        var ro = root.ringSize / 2 - 1
+        var ri = ro - root.ringThickness
+        if (dist < ri || dist > ro)
+            return -1
+        var ang = Math.atan2(dy, dx) + Math.PI / 2
+        if (ang < 0)
+            ang += Math.PI * 2
+        var frac = ang / (Math.PI * 2)
+        for (var i = 0; i < list.length; ++i) {
+            if (frac >= list[i].startFrac && frac <= list[i].endFrac)
+                return i
+        }
+        return -1
+    }
+
+    function toggleCategoryFilter(index) {
+        if (index < 0 || index >= root.categorySlices.length)
+            return
+        var id = root.categorySlices[index].id
+        root.categoryFilter = root.activeCategory === id ? "" : id
     }
 
     function categoryColor(id) {
@@ -870,9 +964,11 @@ BarWidget {
                                 anchors.fill: parent
                                 property var slices: root.categorySlices
                                 property int hovered: ringMouse.hoveredIndex
+                                property string selected: root.activeCategory
                                 property color track: root.trackColor
                                 onSlicesChanged: requestPaint()
                                 onHoveredChanged: requestPaint()
+                                onSelectedChanged: requestPaint()
                                 onTrackChanged: requestPaint()
                                 onWidthChanged: requestPaint()
                                 onPaint: {
@@ -888,6 +984,7 @@ BarWidget {
                                     ctx.strokeStyle = track
                                     ctx.stroke()
                                     var list = slices || []
+                                    var selectedId = selected || ""
                                     var gap = list.length > 1 ? 0.03 : 0
                                     for (var i = 0; i < list.length; ++i) {
                                         var s = list[i]
@@ -901,10 +998,21 @@ BarWidget {
                                         ctx.arc(cx, cy, ro - 1, a0, a1, false)
                                         ctx.arc(cx, cy, ri + 1, a1, a0, true)
                                         ctx.closePath()
-                                        ctx.globalAlpha = (hovered < 0
-                                            || hovered === i) ? 1.0 : 0.32
+                                        var alpha = 1.0
+                                        if (hovered >= 0)
+                                            alpha = hovered === i ? 1.0 : 0.32
+                                        else if (selectedId.length > 0)
+                                            alpha = s.id === selectedId ? 1.0 : 0.32
+                                        ctx.globalAlpha = alpha
                                         ctx.fillStyle = s.color
                                         ctx.fill()
+                                        if (hovered < 0 && selectedId.length > 0
+                                                && s.id === selectedId) {
+                                            ctx.globalAlpha = 0.9
+                                            ctx.lineWidth = 1.5
+                                            ctx.strokeStyle = root.textColor
+                                            ctx.stroke()
+                                        }
                                     }
                                     ctx.globalAlpha = 1.0
                                 }
@@ -935,6 +1043,7 @@ BarWidget {
                                 id: ringMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
                                 property int hoveredIndex: -1
 
                                 function updateHover(mx, my) {
@@ -970,6 +1079,10 @@ BarWidget {
 
                                 onPositionChanged: function (mouse) {
                                     updateHover(mouse.x, mouse.y)
+                                }
+                                onClicked: function (mouse) {
+                                    root.toggleCategoryFilter(
+                                        root.ringSliceAt(mouse.x, mouse.y))
                                 }
                                 onExited: hoveredIndex = -1
                             }

@@ -245,6 +245,14 @@ def make_selection(start_ms, end_ms, now_ms, view, anchor, bars):
                     "category": cid,
                     "label": label,
                     "color": color,
+                    "by_category": [
+                        {
+                            "id": cid,
+                            "label": label,
+                            "color": color,
+                            "seconds": round(seconds, 2),
+                        }
+                    ],
                 }
             )
     apps.sort(key=lambda a: -a["seconds"])
@@ -335,6 +343,16 @@ def main(argv):
         "bars": bars,
     }
     fixture["chart"] = chart
+    for app in fixture.get("today", {}).get("apps", []):
+        if "by_category" not in app:
+            app["by_category"] = [
+                {
+                    "id": app.get("category", ""),
+                    "label": app.get("label", ""),
+                    "color": app.get("color", ""),
+                    "seconds": app.get("seconds", 0.0),
+                }
+            ]
     if select_start is not None and select_end is not None:
         fixture["selection"] = make_selection(
             select_start, select_end, int(fixture["now_ms"]), view, anchor, bars
