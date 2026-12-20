@@ -102,6 +102,12 @@ BarWidget {
     }
     readonly property int chartSpacing: root.chartView === "month"
         ? 1 : (root.chartView === "day" ? 2 : Style.space(6))
+    readonly property int chartCurrentIndex: {
+        for (var i = 0; i < root.chartBars.length; ++i)
+            if (root.chartBars[i].is_current === true)
+                return i
+        return -1
+    }
     readonly property bool dataVisible: !!root.report && root.report.available === true
     readonly property bool setupVisible: !root.report
         && (!root.service || !!root.service.error)
@@ -159,8 +165,6 @@ BarWidget {
     }
 
     function chartBarOpacity(bar) {
-        if (bar.is_current === true)
-            return 1.0
         if (bar.is_future === true)
             return 0.16
         return (Number(bar.seconds) || 0) > 0 ? 0.52 : 0.22
@@ -675,16 +679,29 @@ BarWidget {
                                     horizontalAlignment: Text.AlignHCenter
                                     textFormat: Text.PlainText
                                     text: root.chartBarLabel(modelData, index)
-                                    color: modelData.is_current === true
+                                    color: root.isBarSelected(modelData, index)
                                         ? root.textColor : root.dimText
                                     font.family: Style.font.family
                                     font.pixelSize: root.chartView === "month"
                                         ? Math.max(8, Style.font.caption - 1)
                                         : Style.font.caption
-                                    font.bold: modelData.is_current === true
+                                    font.bold: root.isBarSelected(modelData, index)
                                 }
                             }
                         }
+                    }
+
+                    Rectangle {
+                        visible: root.chartCurrentIndex >= 0
+                        x: root.chartCurrentIndex * (chartArea.barWidth
+                            + root.chartSpacing)
+                            + chartArea.barWidth / 2 - width / 2
+                        y: -Style.space(2)
+                        width: 2
+                        height: Style.space(46) + Style.space(4)
+                        radius: width / 2
+                        color: root.textColor
+                        opacity: 0.8
                     }
 
                     MouseArea {
