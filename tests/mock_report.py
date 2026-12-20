@@ -7,9 +7,33 @@ import calendar
 import json
 import sys
 from datetime import date, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "report.json"
+
+APPS = [
+    ("herdr-app", "development", "Development", "#7aa2f7"),
+    ("code", "development", "Development", "#7aa2f7"),
+    ("obsidian", "development", "Development", "#7aa2f7"),
+    ("foot", "development", "Development", "#7aa2f7"),
+    ("zen-browser", "browsing", "Browsing", "#7dcfff"),
+    ("slack", "communication", "Communication", "#9ece6a"),
+    ("telegram", "communication", "Communication", "#9ece6a"),
+    ("spotify", "media", "Media", "#bb9af7"),
+    ("mpv", "media", "Media", "#bb9af7"),
+]
+CATEGORY_META = {
+    "development": ("Development", "#7aa2f7"),
+    "browsing": ("Browsing", "#7dcfff"),
+    "communication": ("Communication", "#9ece6a"),
+    "media": ("Media", "#bb9af7"),
+}
+
+
+def hrand(key, salt=""):
+    digest = sha256(f"{key}:{salt}".encode("utf-8")).digest()
+    return int.from_bytes(digest[:8], "big")
 
 
 def parse_args(argv):
@@ -60,23 +84,23 @@ def parse_args(argv):
     return view, anchor_date, select_start, select_end
 
 
-def pseudo(anchor, salt):
-    seed = sum(ord(c) for c in anchor) * 31 + salt * 17
-    seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
-    return seed
-
-
 def day_values(anchor_date, today, fixture):
     if anchor_date == today:
         hours = fixture.get("today", {}).get("hours", [])
         values = [float(hours[i]) if i < len(hours) else 0.0 for i in range(24)]
         return values, 15
+    key = anchor_date.isoformat()
+    start = 6 + hrand(key, "day-start") % 4
+    end = 19 + hrand(key, "day-end") % 5
     values = []
     for h in range(24):
-        if 8 <= h <= 21:
-            values.append(float(600 + pseudo(anchor_date.isoformat(), h) % 2400))
-        else:
+        r = hrand(key, f"hour-{h}")
+        if h < start or h > end or r % 10 < 3:
             values.append(0.0)
+        else:
+            values.append(float(300 + r % 3300))
+    if all(v == 0 for v in values):
+        values[10] = 1800.0
     return values, None
 
 
@@ -99,10 +123,13 @@ def week_values(monday, today, fixture):
         elif monday > current_monday:
             values.append(0.0)
         else:
-            if d.weekday() >= 5:
-                values.append(float(1200 + pseudo(d.isoformat(), 1) % 3600))
+            r = hrand(d.isoformat(), "week-day")
+            if r % 6 == 0:
+                values.append(0.0)
+            elif d.weekday() >= 5:
+                values.append(float(600 + r % 3600))
             else:
-                values.append(float(7200 + pseudo(d.isoformat(), 1) % 9000))
+                values.append(float(3600 + r % 14000))
     return values
 
 
@@ -111,19 +138,28 @@ def month_values(first, today, fixture):
     values = []
     for day in range(1, days + 1):
         d = date(first.year, first.month, day)
+        r = hrand(d.isoformat(), "month-day")
         if (first.year, first.month) == (today.year, today.month):
             if d > today:
-                values.append((d, 0.0))
+                seconds = 0.0
             elif d == today:
-                values.append((d, float(fixture.get("today", {}).get("total_seconds") or 0.0)))
+                seconds = float(fixture.get("today", {}).get("total_seconds") or 0.0)
+            elif r % 7 == 0:
+                seconds = 0.0
             elif d.weekday() >= 5:
-                values.append((d, 0.0))
+                seconds = float(r % 3600)
             else:
-                values.append((d, float(2400 + pseudo(d.isoformat(), 3) % 12000)))
+                seconds = float(2400 + r % 13000)
         elif (first.year, first.month) > (today.year, today.month):
-            values.append((d, 0.0))
+            seconds = 0.0
         else:
-            values.append((d, float(1800 + pseudo(d.isoformat(), 3) % 13000)))
+            if r % 6 == 0:
+                seconds = 0.0
+            elif d.weekday() >= 5:
+                seconds = float(600 + r % 4000)
+            else:
+                seconds = float(2400 + r % 15000)
+        values.append((d, seconds))
     return values
 
 
@@ -131,42 +167,47 @@ def split_minutes(total_seconds, weights):
     total_minutes = int(total_seconds // 60)
     if total_minutes <= 0:
         return [total_seconds] + [0.0] * (len(weights) - 1)
-    out = []
-    allocated = 0.0
-    for idx, share in enumerate(weights):
-        if idx == len(weights) - 1:
-            out.append(round(max(0.0, total_seconds - allocated), 2))
-        else:
-            seconds = float(int(total_minutes * share) * 60)
-            out.append(seconds)
-            allocated += seconds
-    return out
+    raw = [w / sum(weights) * total_minutes for w in weights]
+    minutes = [int(x) for x in raw]
+    remaining = total_minutes - sum(minutes)
+    order = sorted(range(len(raw)), key=lambda i: raw[i] - minutes[i], reverse=True)
+    for i in order[:remaining]:
+        minutes[i] += 1
+    seconds = [m * 60.0 for m in minutes]
+    biggest = max(range(len(minutes)), key=lambda i: minutes[i])
+    seconds[biggest] += total_seconds - total_minutes * 60.0
+    return seconds
 
 
-def make_selection(start_ms, end_ms, now_ms, day_start_ms, view, anchor, bars):
+def empty_selection(start_ms, end_ms):
+    return {
+        "start_ms": start_ms,
+        "end_ms": end_ms,
+        "total_seconds": 0.0,
+        "afk_seconds": 0.0,
+        "categories": [],
+        "apps": [],
+        "longest_session_seconds": 0.0,
+        "longest_session_app": "",
+        "switches": 0,
+        "peak_hour": None,
+    }
+
+
+def make_selection(start_ms, end_ms, now_ms, view, anchor, bars):
     if end_ms <= start_ms:
         return None
     clip_end = min(end_ms, now_ms)
     duration = max(0.0, (clip_end - start_ms) / 1000.0)
     if duration <= 0:
-        return {
-            "start_ms": start_ms,
-            "end_ms": end_ms,
-            "total_seconds": 0.0,
-            "afk_seconds": 0.0,
-            "categories": [],
-            "apps": [],
-            "longest_session_seconds": 0.0,
-            "longest_session_app": "",
-            "switches": 0,
-            "peak_hour": None,
-        }
-    seed = pseudo(str(start_ms), 11)
-    total = None
+        return empty_selection(start_ms, end_ms)
+
     try:
         start_dt = datetime.fromtimestamp(start_ms / 1000.0)
     except (OverflowError, OSError, ValueError):
         start_dt = None
+
+    total = None
     if start_dt is not None:
         if view == "day":
             if start_dt.date() == anchor and 0 <= start_dt.hour < len(bars):
@@ -178,71 +219,68 @@ def make_selection(start_ms, end_ms, now_ms, day_start_ms, view, anchor, bars):
                     total = float(bar["seconds"])
                     break
     if total is None:
-        total = round(duration * (0.28 + (seed % 55) / 100.0), 2)
+        total = round(duration * (0.2 + (hrand(str(start_ms), "total") % 70) / 100.0), 2)
     total = round(total, 2)
     if total <= 0:
-        return {
-            "start_ms": start_ms,
-            "end_ms": end_ms,
-            "total_seconds": 0.0,
-            "afk_seconds": 0.0,
-            "categories": [],
-            "apps": [],
-            "longest_session_seconds": 0.0,
-            "longest_session_app": "",
-            "switches": 0,
-            "peak_hour": None,
-        }
-    weights = [
-        ("development", "Development", "#7aa2f7", 0.62),
-        ("communication", "Communication", "#9ece6a", 0.20),
-        ("browsing", "Browsing", "#7dcfff", 0.12),
-        ("media", "Media", "#bb9af7", 0.06),
-    ]
-    categories = []
-    cat_seconds = split_minutes(total, [w[3] for w in weights])
-    for (cid, label, color, _), seconds in zip(weights, cat_seconds):
-        if seconds > 0:
-            categories.append(
-                {"id": cid, "label": label, "color": color, "seconds": seconds}
-            )
-    categories.sort(key=lambda c: -c["seconds"])
-    app_defs = [
-        ("herdr-app", "development", "Development", "#7aa2f7", 0.38),
-        ("code", "development", "Development", "#7aa2f7", 0.24),
-        ("zen-browser", "browsing", "Browsing", "#7dcfff", 0.16),
-        ("slack", "communication", "Communication", "#9ece6a", 0.13),
-        ("spotify", "media", "Media", "#bb9af7", 0.09),
-    ]
+        return empty_selection(start_ms, end_ms)
+
+    key = f"{view}:{start_ms}:{end_ms}:{anchor.isoformat()}"
+    count = 1 + hrand(key, "count") % 5
+    picked = sorted(APPS, key=lambda a: hrand(key, "pick:" + a[0]))[:count]
+    weights = []
+    for i, app in enumerate(picked):
+        w = 5 + hrand(key, "w:" + app[0]) % 100
+        if i == 0 and hrand(key, "dom") % 4 != 0:
+            w *= 2 + hrand(key, "dom-x") % 5
+        weights.append(w)
+    app_seconds = split_minutes(total, weights)
+
     apps = []
-    app_seconds = split_minutes(total, [w[4] for w in app_defs])
-    for (app, cid, label, color, _), seconds in zip(app_defs, app_seconds):
+    for (app, cid, label, color), seconds in zip(picked, app_seconds):
         if seconds > 0:
             apps.append(
                 {
                     "app": app,
-                    "seconds": seconds,
+                    "seconds": round(seconds, 2),
                     "category": cid,
                     "label": label,
                     "color": color,
                 }
             )
     apps.sort(key=lambda a: -a["seconds"])
-    longest = round(min(total, max(60.0, total * (0.45 + (seed % 25) / 100.0))), 2)
+
+    cat_seconds = {}
+    for app in apps:
+        cid = app["category"]
+        cat_seconds[cid] = round(cat_seconds.get(cid, 0.0) + app["seconds"], 2)
+    categories = []
+    for cid, seconds in cat_seconds.items():
+        if seconds > 0:
+            label, color = CATEGORY_META[cid]
+            categories.append(
+                {"id": cid, "label": label, "color": color, "seconds": seconds}
+            )
+    categories.sort(key=lambda c: -c["seconds"])
+
+    longest = round(
+        min(total, max(60.0, total * (0.35 + hrand(key, "long") % 55 / 100.0))), 2
+    )
+    switches = hrand(key, "switches") % (3 * max(1, len(apps)) + 1)
+    afk = round(min(total, total * ((hrand(key, "afk") % 8) / 100.0)), 2)
     if view == "day" and start_dt is not None:
         peak_hour = start_dt.hour
     else:
-        peak_hour = 9 + seed % 9
+        peak_hour = 8 + hrand(key, "peak") % 10
     return {
         "start_ms": start_ms,
         "end_ms": end_ms,
         "total_seconds": total,
-        "afk_seconds": round(min(total, total * 0.04), 2),
+        "afk_seconds": afk,
         "categories": categories,
         "apps": apps,
         "longest_session_seconds": longest,
-        "longest_session_app": "herdr-app" if apps else "",
-        "switches": seed % 9,
+        "longest_session_app": apps[0]["app"] if apps else "",
+        "switches": switches,
         "peak_hour": peak_hour,
     }
 
@@ -252,9 +290,7 @@ def main(argv):
     fixture = json.loads(FIXTURE.read_text())
     today = date.fromisoformat(fixture["date"])
     anchor = anchor_arg or today
-    now_hour = (
-        (int(fixture["now_ms"]) - int(fixture["day_start_ms"])) // 3_600_000
-    )
+    now_hour = (int(fixture["now_ms"]) - int(fixture["day_start_ms"])) // 3_600_000
     bars = []
     if view == "day":
         values, _ = day_values(anchor, today, fixture)
@@ -301,8 +337,7 @@ def main(argv):
     fixture["chart"] = chart
     if select_start is not None and select_end is not None:
         fixture["selection"] = make_selection(
-            select_start, select_end, int(fixture["now_ms"]),
-            int(fixture["day_start_ms"]), view, anchor, bars
+            select_start, select_end, int(fixture["now_ms"]), view, anchor, bars
         )
     else:
         fixture["selection"] = None
