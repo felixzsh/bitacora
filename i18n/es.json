@@ -13,7 +13,7 @@
   "panel.categories": "Por categoría",
   "panel.apps": "Apps principales",
   "panel.afkTime": "%1 ausente",
-  "panel.empty": "Aún no hay actividad registrada hoy.",
+  "panel.empty": "Sin actividad registrada.",
   "panel.loading": "Cargando…",
   "panel.setupTitle": "Falta configurar",
   "panel.setupHint": "Ejecuta el instalador desde la carpeta del plugin y haz clic medio en el icono de la barra:",
@@ -24,5 +24,6 @@
   "insights.switches": "Cambios",
   "insights.peakHour": "Hora pico",
   "insights.today": "hoy",
+  "insights.selected": "seleccionado",
   "insights.none": "—"
 }

@@ -70,12 +70,16 @@ BarWidget {
     property var previewReport: null
     readonly property var today: root.report && root.report.today
         ? root.report.today : null
-    readonly property var categories: root.today && root.today.categories
-        ? root.today.categories : []
-    readonly property var apps: root.today && root.today.apps
-        ? root.today.apps : []
+    readonly property var selection: root.service ? root.service.selection : null
+    readonly property var stats: root.selection ? root.selection : root.today
+    readonly property var categories: root.stats && root.stats.categories
+        ? root.stats.categories : []
+    readonly property var apps: root.stats && root.stats.apps
+        ? root.stats.apps : []
     readonly property real todayTotal: root.today
         ? Number(root.today.total_seconds || 0) : 0
+    readonly property real statsTotal: root.stats
+        ? Number(root.stats.total_seconds || 0) : 0
     readonly property var topApps: Format.topApps(root.apps, 6)
     readonly property real maxApp: root.apps.length > 0
         ? Number(root.apps[0].seconds || 0) : 0
@@ -180,6 +184,59 @@ BarWidget {
         else
             value = root.fmtDuration(seconds)
         return label + "\n" + value
+    }
+
+    function parseLocalDay(dateStr) {
+        var parts = String(dateStr || "").split("-")
+        if (parts.length !== 3)
+            return null
+        var d = new Date(Number(parts[0]), Number(parts[1]) - 1,
+            Number(parts[2]))
+        return isNaN(d.getTime()) ? null : d
+    }
+
+    function barStartMs(bar, index) {
+        var d = root.parseLocalDay(bar ? bar.date : "")
+        if (!d)
+            return -1
+        if (root.chartView === "day")
+            d.setHours(index, 0, 0, 0)
+        else
+            d.setHours(0, 0, 0, 0)
+        return d.getTime()
+    }
+
+    function barEndMs(bar, index) {
+        if (root.chartView === "day")
+            return root.barStartMs(bar, index) + 3600000
+        var d = root.parseLocalDay(bar ? bar.date : "")
+        if (!d)
+            return -1
+        d.setHours(0, 0, 0, 0)
+        d.setDate(d.getDate() + 1)
+        return d.getTime()
+    }
+
+    function isBarSelected(bar, index) {
+        if (!root.service || root.service.selectionStartMs < 0)
+            return false
+        return root.barStartMs(bar, index) === root.service.selectionStartMs
+            && root.barEndMs(bar, index) === root.service.selectionEndMs
+    }
+
+    function toggleBarSelection(index) {
+        if (!root.service || index < 0 || index >= root.chartBars.length)
+            return
+        var bar = root.chartBars[index]
+        var s = root.barStartMs(bar, index)
+        var e = root.barEndMs(bar, index)
+        if (s < 0 || e <= s)
+            return
+        if (root.service.selectionStartMs === s
+                && root.service.selectionEndMs === e)
+            root.service.clearSelection()
+        else
+            root.service.selectRange(s, e)
     }
 
     function colorFor(hex, fallback) {
@@ -548,6 +605,27 @@ BarWidget {
                         : -1
                     readonly property var hoveredBar: hoveredIndex >= 0
                         ? root.chartBars[hoveredIndex] : null
+                    readonly property int selectedIndex: {
+                        if (!root.service || root.service.selectionStartMs < 0)
+                            return -1
+                        for (var i = 0; i < root.chartBars.length; ++i)
+                            if (root.isBarSelected(root.chartBars[i], i))
+                                return i
+                        return -1
+                    }
+
+                    Rectangle {
+                        visible: chartArea.selectedIndex >= 0
+                        x: chartArea.selectedIndex * (chartArea.barWidth
+                            + root.chartSpacing) - 1
+                        y: -Style.space(2)
+                        width: chartArea.barWidth + 2
+                        height: chartArea.height + Style.space(4)
+                        radius: Style.space(3)
+                        color: Util.alpha(Commons.Color.accent, 0.16)
+                        border.width: 1
+                        border.color: Util.alpha(Commons.Color.accent, 0.65)
+                    }
 
                     Rectangle {
                         visible: chartArea.hoveredIndex >= 0
@@ -586,7 +664,9 @@ BarWidget {
                                             : Style.space(2)
                                         radius: Math.min(Style.space(2), width / 2)
                                         color: Commons.Color.accent
-                                        opacity: root.chartBarOpacity(modelData)
+                                        opacity: root.isBarSelected(modelData, index)
+                                            ? 1.0
+                                            : root.chartBarOpacity(modelData)
                                     }
                                 }
                                 Text {
@@ -611,6 +691,9 @@ BarWidget {
                         id: chartMouse
                         anchors.fill: parent
                         hoverEnabled: true
+                        cursorShape: root.service
+                            ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        onClicked: root.toggleBarSelection(chartArea.hoveredIndex)
                     }
 
                     PanelToolTip {
@@ -648,7 +731,7 @@ BarWidget {
 
                 SectionTitle { text: strings.t("panel.categories") }
                 Text {
-                    visible: root.todayTotal <= 0
+                    visible: root.statsTotal <= 0
                     width: parent.width
                     textFormat: Text.PlainText
                     text: strings.t("panel.empty")
@@ -670,10 +753,10 @@ BarWidget {
                             model: root.categories
                             Rectangle {
                                 height: parent.height
-                                width: root.todayTotal > 0
+                                width: root.statsTotal > 0
                                     ? parent.width
                                         * Math.max(0, Number(modelData.seconds) || 0)
-                                        / root.todayTotal
+                                        / root.statsTotal
                                     : 0
                                 color: root.colorFor(modelData.color, Commons.Color.accent)
                             }
@@ -829,40 +912,44 @@ BarWidget {
 
                 StatCard {
                     title: strings.t("insights.longest")
-                    value: root.today
-                        ? root.fmtDuration(root.today.longest_session_seconds)
+                    value: root.stats
+                        ? root.fmtDuration(root.stats.longest_session_seconds)
                         : strings.t("insights.none")
-                    caption: root.today && root.today.longest_session_app
-                        ? Format.safeText(root.today.longest_session_app, 20)
+                    caption: root.stats && root.stats.longest_session_app
+                        ? Format.safeText(root.stats.longest_session_app, 20)
                         : strings.t("insights.none")
                 }
                 StatCard {
                     title: strings.t("insights.switches")
-                    value: root.today
-                        ? root.fmtNum(root.today.switches || 0)
+                    value: root.stats
+                        ? root.fmtNum(root.stats.switches || 0)
                         : strings.t("insights.none")
-                    caption: strings.t("insights.today")
+                    caption: root.selection
+                        ? strings.t("insights.selected")
+                        : strings.t("insights.today")
                 }
                 StatCard {
                     title: strings.t("insights.peakHour")
-                    value: root.today
-                        && root.today.peak_hour !== null
-                        && root.today.peak_hour !== undefined
-                        ? Format.hourLabel(root.today.peak_hour)
+                    value: root.stats
+                        && root.stats.peak_hour !== null
+                        && root.stats.peak_hour !== undefined
+                        ? Format.hourLabel(root.stats.peak_hour)
                         : strings.t("insights.none")
-                    caption: strings.t("insights.today")
+                    caption: root.selection
+                        ? strings.t("insights.selected")
+                        : strings.t("insights.today")
                 }
             }
 
             // ---- Footer ------------------------------------------------
             Text {
-                visible: root.dataVisible && !!root.today
-                    && Number(root.today.afk_seconds) > 0
+                visible: root.dataVisible && !!root.stats
+                    && Number(root.stats.afk_seconds) > 0
                 width: parent.width
                 textFormat: Text.PlainText
-                text: root.today
+                text: root.stats
                     ? strings.t("panel.afkTime").arg(
-                        root.fmtDuration(root.today.afk_seconds))
+                        root.fmtDuration(root.stats.afk_seconds))
                     : ""
                 color: root.dimText
                 font.family: Style.font.family

@@ -94,6 +94,20 @@ pub struct ChartOut {
     pub bars: Vec<ChartBar>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct SelectionOut {
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub total_seconds: f64,
+    pub afk_seconds: f64,
+    pub categories: Vec<CategoryOut>,
+    pub apps: Vec<AppOut>,
+    pub longest_session_seconds: f64,
+    pub longest_session_app: String,
+    pub switches: u32,
+    pub peak_hour: Option<u32>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum View {
     Day,
@@ -136,6 +150,7 @@ pub struct Report {
     pub today: TodayOut,
     pub week: WeekOut,
     pub chart: ChartOut,
+    pub selection: Option<SelectionOut>,
 }
 
 #[derive(Debug, Clone)]
@@ -459,6 +474,165 @@ pub fn build_chart(
     }
 }
 
+fn build_selection(
+    cfg: &Config,
+    now: DateTime<Utc>,
+    sel_start: i64,
+    sel_end: i64,
+    window_events: &[Event],
+    afk_events: &[Event],
+) -> SelectionOut {
+    let now_ms = now.timestamp_millis();
+    let clip_end = sel_end.min(now_ms);
+    let valid = clip_end > sel_start;
+
+    let mut afk_blocks: Vec<(i64, i64)> = Vec::new();
+    if valid {
+        for ev in afk_events {
+            if afk_status(ev) != Some(true) {
+                continue;
+            }
+            let ev_start = ev.timestamp.timestamp_millis();
+            let dur_ms = (ev.duration * 1000.0).round().max(0.0) as i64;
+            let ev_end = ev_start.saturating_add(dur_ms);
+            let s = ev_start.max(sel_start);
+            let e = ev_end.min(clip_end);
+            if e > s {
+                afk_blocks.push((s, e));
+            }
+        }
+    }
+    let afk_blocks = merge_blocks(afk_blocks);
+    let afk_ms: i64 = afk_blocks.iter().map(|(s, e)| e - s).sum();
+
+    let mut pieces: Vec<Piece> = Vec::new();
+    if valid {
+        for ev in window_events {
+            let dur_ms = (ev.duration * 1000.0).round().max(0.0) as i64;
+            if dur_ms <= 0 {
+                continue;
+            }
+            let ev_start = ev.timestamp.timestamp_millis();
+            let ev_end = ev_start.saturating_add(dur_ms);
+            let s = ev_start.max(sel_start);
+            let e = ev_end.min(clip_end);
+            if e <= s {
+                continue;
+            }
+            let (app, title) = window_data(ev);
+            let cat = cfg.categories.classify(&app, &title);
+            let (_, _, _, ignore) = cfg.categories.info(cat);
+            if ignore {
+                continue;
+            }
+            for (ps, pe) in subtract_blocks(s, e, &afk_blocks) {
+                pieces.push(Piece {
+                    start: ps,
+                    end: pe,
+                    app: app.clone(),
+                    cat,
+                });
+            }
+        }
+    }
+    pieces.sort_by_key(|p| (p.start, p.end));
+
+    let mut today_cat_ms: HashMap<usize, i64> = HashMap::new();
+    let mut app_map: HashMap<String, (i64, HashMap<usize, i64>)> = HashMap::new();
+    let mut hours = [0.0f64; 24];
+    let mut total_ms = 0i64;
+    for p in &pieces {
+        let ms = p.end - p.start;
+        total_ms += ms;
+        *today_cat_ms.entry(p.cat).or_insert(0) += ms;
+        let entry = app_map
+            .entry(p.app.clone())
+            .or_insert_with(|| (0, HashMap::new()));
+        entry.0 += ms;
+        *entry.1.entry(p.cat).or_insert(0) += ms;
+        add_hours(&mut hours, p.start, p.end);
+    }
+
+    let mut apps: Vec<AppOut> = app_map
+        .into_iter()
+        .map(|(app, (ms, cats))| {
+            let (&best_cat, _) = cats
+                .iter()
+                .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
+                .unwrap_or((&usize::MAX, &0));
+            let (id, label, color, _) = cfg.categories.info(best_cat);
+            AppOut {
+                app,
+                seconds: secs(ms),
+                category: id.to_string(),
+                label: label.to_string(),
+                color: color.to_string(),
+            }
+        })
+        .collect();
+    apps.sort_by(|a, b| {
+        b.seconds
+            .partial_cmp(&a.seconds)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.app.cmp(&b.app))
+    });
+
+    let mut longest_ms = 0i64;
+    let mut longest_app = String::new();
+    let mut run: Option<(String, i64, i64)> = None;
+    for p in &pieces {
+        match run.take() {
+            Some((app, s, e)) if app == p.app && p.start <= e + 30_000 => {
+                run = Some((app, s, e.max(p.end)));
+            }
+            Some((app, s, e)) => {
+                if e - s > longest_ms {
+                    longest_ms = e - s;
+                    longest_app = app;
+                }
+                run = Some((p.app.clone(), p.start, p.end));
+            }
+            None => run = Some((p.app.clone(), p.start, p.end)),
+        }
+    }
+    if let Some((app, s, e)) = run {
+        if e - s > longest_ms {
+            longest_ms = e - s;
+            longest_app = app;
+        }
+    }
+
+    let mut switches = 0u32;
+    let mut last_app: Option<&str> = None;
+    for p in &pieces {
+        if let Some(prev) = last_app {
+            if prev != p.app {
+                switches += 1;
+            }
+        }
+        last_app = Some(&p.app);
+    }
+
+    let peak_hour = hours
+        .iter()
+        .enumerate()
+        .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
+        .and_then(|(i, v)| if *v > 0.0 { Some(i as u32) } else { None });
+
+    SelectionOut {
+        start_ms: sel_start,
+        end_ms: sel_end,
+        total_seconds: secs(total_ms),
+        afk_seconds: secs(afk_ms),
+        categories: category_outputs(&today_cat_ms, &cfg.categories),
+        apps,
+        longest_session_seconds: secs(longest_ms),
+        longest_session_app: longest_app,
+        switches,
+        peak_hour,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn build_report(
     cfg: &Config,
@@ -472,6 +646,7 @@ pub fn build_report(
     anchor: NaiveDate,
     chart_window_events: &[Event],
     chart_afk_events: &[Event],
+    selection: Option<(i64, i64)>,
 ) -> Report {
     let now_ms = now.timestamp_millis();
     let today_date = now.with_timezone(&Local).date_naive();
@@ -822,6 +997,16 @@ pub fn build_report(
         chart_window_events,
         chart_afk_events,
     );
+    let selection = selection.map(|(start_ms, end_ms)| {
+        build_selection(
+            cfg,
+            now,
+            start_ms,
+            end_ms,
+            chart_window_events,
+            chart_afk_events,
+        )
+    });
 
     Report {
         version: 1,
@@ -838,6 +1023,7 @@ pub fn build_report(
         today,
         week,
         chart,
+        selection,
     }
 }
 
@@ -930,6 +1116,7 @@ match_apps = ["^lock$"]
             date,
             &windows,
             &afks,
+            None,
         );
         // code 45m + github 20m; lock ignored
         assert_eq!(report.today.total_seconds, 3900.0);
@@ -970,6 +1157,7 @@ match_apps = ["^lock$"]
             date,
             &windows,
             &afks,
+            None,
         );
         let current = report.current.expect("current window");
         assert_eq!(current.app, "code");
@@ -1002,6 +1190,7 @@ match_apps = ["^lock$"]
             today,
             &windows,
             &[],
+            None,
         );
         assert_eq!(report.today.total_seconds, 600.0);
         assert_eq!(report.week.total_seconds, 2400.0);
@@ -1028,6 +1217,7 @@ match_apps = ["^lock$"]
             date,
             &[],
             &[],
+            None,
         );
         assert!(!report.available);
         assert_eq!(report.today.total_seconds, 0.0);
@@ -1084,5 +1274,39 @@ match_apps = ["^lock$"]
         assert!(chart.bars[19].is_current);
         assert!(chart.bars[20].is_future);
         assert_eq!(chart.total_seconds, 900.0);
+    }
+
+    #[test]
+    fn selection_filters_stats_and_subtracts_afk() {
+        let cfg = test_config();
+        let date = NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+        let now = local_dt(date, 15, 0);
+        let windows = vec![event(date, 9, 0, 7200.0, win("code", "main.rs"))];
+        let afks = vec![event(date, 10, 0, 900.0, afk("afk"))];
+        let sel_start = local_dt(date, 9, 30).timestamp_millis();
+        let sel_end = local_dt(date, 10, 30).timestamp_millis();
+        let report = build_report(
+            &cfg,
+            now,
+            "host",
+            "http://127.0.0.1:5600",
+            &windows,
+            &afks,
+            true,
+            View::Day,
+            date,
+            &windows,
+            &afks,
+            Some((sel_start, sel_end)),
+        );
+        let sel = report.selection.expect("selection");
+        assert_eq!(sel.total_seconds, 2700.0);
+        assert_eq!(sel.afk_seconds, 900.0);
+        assert_eq!(sel.categories[0].id, "dev");
+        assert_eq!(sel.categories[0].seconds, 2700.0);
+        assert_eq!(sel.apps[0].app, "code");
+        assert_eq!(sel.apps[0].seconds, 2700.0);
+        assert_eq!(sel.longest_session_seconds, 1800.0);
+        assert_eq!(sel.switches, 0);
     }
 }

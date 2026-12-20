@@ -38,6 +38,8 @@ Item {
     // Chart selection and navigation, owned by the panel controls.
     property string view: "day"
     property string anchor: ""
+    property double selectionStartMs: -1
+    property double selectionEndMs: -1
     property bool pendingRefresh: false
 
     property var report: null
@@ -53,6 +55,8 @@ Item {
     readonly property var week: report && report.week ? report.week : null
     readonly property var current: report && report.current ? report.current : null
     readonly property var chart: report && report.chart ? report.chart : null
+    readonly property var selection: report && report.selection
+        ? report.selection : null
     readonly property double todaySeconds: today ? Number(today.total_seconds || 0) : 0
 
     function setView(next) {
@@ -61,6 +65,22 @@ Item {
         if (root.view === next)
             return
         root.view = next
+        root.selectionStartMs = -1
+        root.selectionEndMs = -1
+        root.refresh()
+    }
+
+    function selectRange(startMs, endMs) {
+        root.selectionStartMs = startMs
+        root.selectionEndMs = endMs
+        root.refresh()
+    }
+
+    function clearSelection() {
+        if (root.selectionStartMs < 0 && root.selectionEndMs < 0)
+            return
+        root.selectionStartMs = -1
+        root.selectionEndMs = -1
         root.refresh()
     }
 
@@ -98,6 +118,8 @@ Item {
             base.setDate(base.getDate() + delta)
         }
         root.anchor = root.dateKey(base)
+        root.selectionStartMs = -1
+        root.selectionEndMs = -1
         root.refresh()
     }
 
@@ -109,16 +131,31 @@ Item {
         root.loading = true
         root.stdoutText = ""
         root.stderrText = ""
-        // Go through /bin/sh so a missing binary exits with a normal error
+        // Go through bash so a missing binary exits with a normal error
         // instead of leaving QML's Process stuck in loading. In local mock
         // mode the script generates a report for the selected view/anchor;
-        // otherwise the watcher binary asks ActivityWatch.
+        // otherwise the watcher binary asks ActivityWatch. Extra arguments
+        // carry the selected chart bar interval.
+        var extra = []
+        if (root.selectionStartMs >= 0
+                && root.selectionEndMs > root.selectionStartMs) {
+            extra = [
+                "--select-start-ms", String(Math.round(root.selectionStartMs)),
+                "--select-end-ms", String(Math.round(root.selectionEndMs))
+            ]
+        }
+        var refreshScript = 'bin="$1"; cfg="$2"; marker="$3"; '
+            + 'mock="$4"; view="$5"; anchor="$6"; shift 6; '
+            + 'if [ -f "$marker" ]; then '
+            + 'exec /bin/sh "$mock" report --config "$cfg" '
+            + '--view "$view" --anchor "$anchor" "$@"; '
+            + 'else exec "$bin" report --config "$cfg" '
+            + '--view "$view" --anchor "$anchor" "$@"; fi'
         proc.command = [
-            "/bin/sh", "-c",
-            'if [ -f "$3" ]; then exec /bin/sh "$4" report --config "$2" --view "$5" --anchor "$6"; else exec "$1" report --config "$2" --view "$5" --anchor "$6"; fi',
+            "/bin/bash", "-c", refreshScript,
             "bitacora", root.binPath, root.configPath, root.mockPath,
             root.mockScript, root.view, root.anchor
-        ]
+        ].concat(extra)
         proc.running = true
     }
 

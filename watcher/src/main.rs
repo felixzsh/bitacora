@@ -37,6 +37,8 @@ struct Opts {
     server: Option<String>,
     view: Option<String>,
     anchor: Option<String>,
+    select_start_ms: Option<i64>,
+    select_end_ms: Option<i64>,
 }
 
 fn help() -> &'static str {
@@ -55,7 +57,9 @@ fn help() -> &'static str {
        --config PATH   TOML config (default ~/.config/bitacora/config.toml)\n\
        --server URL    ActivityWatch server (default http://127.0.0.1:5600)\n\
        --view VIEW     Chart range: day (default), week or month\n\
-       --anchor DATE   Date YYYY-MM-DD inside the chart range (default today)\n"
+       --anchor DATE   Date YYYY-MM-DD inside the chart range (default today)\n\
+       --select-start-ms MS, --select-end-ms MS\n\
+                       Optional selected bar interval (unix milliseconds)\n"
 }
 
 fn parse_args(args: &[String]) -> Result<Opts, String> {
@@ -64,6 +68,8 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
     let mut server = None;
     let mut view = None;
     let mut anchor = None;
+    let mut select_start_ms = None;
+    let mut select_end_ms = None;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -96,6 +102,28 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
                 }
                 anchor = Some(args[i].clone());
             }
+            "--select-start-ms" => {
+                i += 1;
+                if i >= args.len() {
+                    return Err("--select-start-ms requires milliseconds".into());
+                }
+                select_start_ms = Some(
+                    args[i]
+                        .parse::<i64>()
+                        .map_err(|_| "invalid --select-start-ms".to_string())?,
+                );
+            }
+            "--select-end-ms" => {
+                i += 1;
+                if i >= args.len() {
+                    return Err("--select-end-ms requires milliseconds".into());
+                }
+                select_end_ms = Some(
+                    args[i]
+                        .parse::<i64>()
+                        .map_err(|_| "invalid --select-end-ms".to_string())?,
+                );
+            }
             arg if arg.starts_with("--config=") => {
                 config = Some(PathBuf::from(&arg["--config=".len()..]));
             }
@@ -107,6 +135,20 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
             }
             arg if arg.starts_with("--anchor=") => {
                 anchor = Some(arg["--anchor=".len()..].to_string());
+            }
+            arg if arg.starts_with("--select-start-ms=") => {
+                select_start_ms = Some(
+                    arg["--select-start-ms=".len()..]
+                        .parse::<i64>()
+                        .map_err(|_| "invalid --select-start-ms".to_string())?,
+                );
+            }
+            arg if arg.starts_with("--select-end-ms=") => {
+                select_end_ms = Some(
+                    arg["--select-end-ms=".len()..]
+                        .parse::<i64>()
+                        .map_err(|_| "invalid --select-end-ms".to_string())?,
+                );
             }
             arg if arg.starts_with('-') => {
                 return Err(format!("unknown option: {arg}"));
@@ -130,6 +172,8 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
         server,
         view,
         anchor,
+        select_start_ms,
+        select_end_ms,
     })
 }
 
@@ -409,6 +453,16 @@ fn run_report(opts: &Opts) -> Result<(), String> {
         None => (window_events.as_slice(), afk_events.as_slice()),
     };
     let available = window_id.is_some();
+    let selection = match (opts.select_start_ms, opts.select_end_ms) {
+        (None, None) => None,
+        (Some(s), Some(e)) if e > s => Some((s, e)),
+        (Some(_), Some(_)) => {
+            return Err("--select-end-ms must be greater than --select-start-ms".into())
+        }
+        _ => {
+            return Err("--select-start-ms and --select-end-ms must be used together".into())
+        }
+    };
     let report = report::build_report(
         &cfg,
         now,
@@ -421,6 +475,7 @@ fn run_report(opts: &Opts) -> Result<(), String> {
         anchor,
         chart_window,
         chart_afk,
+        selection,
     );
     let json = serde_json::to_string(&report).map_err(|e| e.to_string())?;
     println!("{json}");

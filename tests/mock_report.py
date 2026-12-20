@@ -15,6 +15,8 @@ FIXTURE = Path(__file__).resolve().parent / "fixtures" / "report.json"
 def parse_args(argv):
     view = "day"
     anchor = ""
+    select_start = None
+    select_end = None
     i = 1  # skip the "report" subcommand
     while i < len(argv):
         arg = argv[i]
@@ -30,6 +32,18 @@ def parse_args(argv):
         elif arg.startswith("--anchor="):
             anchor = arg.split("=", 1)[1]
             i += 1
+        elif arg == "--select-start-ms" and i + 1 < len(argv):
+            select_start = int(argv[i + 1])
+            i += 2
+        elif arg.startswith("--select-start-ms="):
+            select_start = int(arg.split("=", 1)[1])
+            i += 1
+        elif arg == "--select-end-ms" and i + 1 < len(argv):
+            select_end = int(argv[i + 1])
+            i += 2
+        elif arg.startswith("--select-end-ms="):
+            select_end = int(arg.split("=", 1)[1])
+            i += 1
         elif arg in ("--config", "--server") and i + 1 < len(argv):
             i += 2
         else:
@@ -43,7 +57,7 @@ def parse_args(argv):
             anchor_date = None
     else:
         anchor_date = None
-    return view, anchor_date
+    return view, anchor_date, select_start, select_end
 
 
 def pseudo(anchor, salt):
@@ -113,8 +127,88 @@ def month_values(first, today, fixture):
     return values
 
 
+def make_selection(start_ms, end_ms, now_ms, day_start_ms):
+    if end_ms <= start_ms:
+        return None
+    clip_end = min(end_ms, now_ms)
+    duration = max(0.0, (clip_end - start_ms) / 1000.0)
+    if duration <= 0:
+        return {
+            "start_ms": start_ms,
+            "end_ms": end_ms,
+            "total_seconds": 0.0,
+            "afk_seconds": 0.0,
+            "categories": [],
+            "apps": [],
+            "longest_session_seconds": 0.0,
+            "longest_session_app": "",
+            "switches": 0,
+            "peak_hour": None,
+        }
+    seed = pseudo(str(start_ms), 11)
+    total = round(duration * (0.28 + (seed % 55) / 100.0), 2)
+    weights = [
+        ("development", "Development", "#7aa2f7", 0.62),
+        ("communication", "Communication", "#9ece6a", 0.20),
+        ("browsing", "Browsing", "#7dcfff", 0.12),
+        ("media", "Media", "#bb9af7", 0.06),
+    ]
+    categories = []
+    allocated = 0.0
+    for idx, (cid, label, color, share) in enumerate(weights):
+        if idx == len(weights) - 1:
+            seconds = round(max(0.0, total - allocated), 2)
+        else:
+            seconds = round(total * share, 2)
+            allocated += seconds
+        if seconds > 0:
+            categories.append(
+                {"id": cid, "label": label, "color": color, "seconds": seconds}
+            )
+    categories.sort(key=lambda c: -c["seconds"])
+    app_defs = [
+        ("herdr-app", "development", "Development", "#7aa2f7", 0.38),
+        ("code", "development", "Development", "#7aa2f7", 0.24),
+        ("zen-browser", "browsing", "Browsing", "#7dcfff", 0.16),
+        ("slack", "communication", "Communication", "#9ece6a", 0.13),
+    ]
+    apps = []
+    allocated = 0.0
+    for idx, (app, cid, label, color, share) in enumerate(app_defs):
+        if idx == len(app_defs) - 1:
+            seconds = round(max(0.0, total - allocated), 2)
+        else:
+            seconds = round(total * share, 2)
+            allocated += seconds
+        if seconds > 0:
+            apps.append(
+                {
+                    "app": app,
+                    "seconds": seconds,
+                    "category": cid,
+                    "label": label,
+                    "color": color,
+                }
+            )
+    apps.sort(key=lambda a: -a["seconds"])
+    longest = round(min(total, max(60.0, total * (0.45 + (seed % 25) / 100.0))), 2)
+    hour = ((start_ms - day_start_ms) // 3_600_000) % 24
+    return {
+        "start_ms": start_ms,
+        "end_ms": end_ms,
+        "total_seconds": total,
+        "afk_seconds": round(total * 0.04, 2),
+        "categories": categories,
+        "apps": apps,
+        "longest_session_seconds": longest,
+        "longest_session_app": "herdr-app" if apps else "",
+        "switches": seed % 9,
+        "peak_hour": hour,
+    }
+
+
 def main(argv):
-    view, anchor_arg = parse_args(argv)
+    view, anchor_arg, select_start, select_end = parse_args(argv)
     fixture = json.loads(FIXTURE.read_text())
     today = date.fromisoformat(fixture["date"])
     anchor = anchor_arg or today
@@ -165,6 +259,12 @@ def main(argv):
         "bars": bars,
     }
     fixture["chart"] = chart
+    if select_start is not None and select_end is not None:
+        fixture["selection"] = make_selection(
+            select_start, select_end, int(fixture["now_ms"]), int(fixture["day_start_ms"])
+        )
+    else:
+        fixture["selection"] = None
     print(json.dumps(fixture, separators=(",", ":")))
 
 

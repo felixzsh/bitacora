@@ -13,7 +13,7 @@
   "panel.categories": "By category",
   "panel.apps": "Top apps",
   "panel.afkTime": "%1 away",
-  "panel.empty": "No activity recorded yet today.",
+  "panel.empty": "No activity recorded.",
   "panel.loading": "Loading…",
   "panel.setupTitle": "Setup needed",
   "panel.setupHint": "Run the installer from the plugin folder, then middle-click the bar icon:",
@@ -24,5 +24,6 @@
   "insights.switches": "Switches",
   "insights.peakHour": "Peak hour",
   "insights.today": "today",
+  "insights.selected": "selected",
   "insights.none": "—"
 }
