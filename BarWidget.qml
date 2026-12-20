@@ -1016,7 +1016,7 @@ BarWidget {
                                 { value: "apps",
                                     label: strings.t("panel.apps") },
                                 { value: "titles",
-                                    label: strings.t("panel.windowTitles") }
+                                    label: strings.t("panel.topTitles") }
                             ]
                             foreground: root.textColor
                             background: Commons.Color.popups.background
