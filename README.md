@@ -42,11 +42,11 @@ for the ActivityWatch server.
   category (click again to clear)
 - Gear button (top-right of **By category**): switches the whole panel to a
   visual category editor for ActivityWatch's real categories. It supports
-  multiple category sets, nested categories, regex rules (case sensitivity,
-  app/title fields, priority), colors, productivity scores, ignore in Bitacora
-  totals, restore defaults and JSON import/export. The top-left arrow returns
-  to the main panel. Changes are saved to ActivityWatch and apply to the panel
-  on save.
+  multiple category sets, parent + child categories (two levels), regex rules
+  on children (case sensitivity, app/title fields, priority), colors,
+  productivity scores, ignore in Bitacora totals, restore defaults and JSON
+  import/export. The top-left arrow returns to the main panel. Changes are
+  saved to ActivityWatch and apply to the panel on save.
 
 ## Configuration
 
@@ -69,11 +69,18 @@ with ActivityWatch itself:
 - Supports `category_sets` with `active_set_ids` (first set wins, primary
   `tombstones` hide secondary names), legacy `classes`, and the shipped
   ActivityWatch defaults when nothing was saved yet.
-- Rules follow ActivityWatch's format: `rule.type` (`regex` or `none`), regex
-  pattern, `ignore_case`, `select_keys` (`app` and/or `title`), and integer
-  `priority` (or legacy `weight`); otherwise the deepest category path wins,
-  with file order breaking ties.
-- `data.color` sets the category color (inherited from a parent when absent).
+- Bitacora simplifies categories to two levels (parent and child):
+  - Parents group children, are created with no rule, and require color and a
+    productivity score.
+  - Children use a regex rule on `app` and/or `title` (`select_keys`),
+    `ignore_case`, and optional integer `priority`; they inherit color and score
+    from their parent by default.
+  - Deeper ActivityWatch paths collapse to `Parent > Rest / Of / Path`.
+- Rules otherwise follow ActivityWatch's format (`rule.type` `regex` or `none`,
+  plus legacy root rules that already existed in ActivityWatch), and the deepest
+  category path wins when no explicit integer `priority`/`weight` is set.
+- `data.color` sets the category color (inherited from a parent when absent);
+  `data.score` stores the productivity score.
 - The optional `data.ignore: true` extension (the editor's "Ignore in Bitacora
   totals" toggle) drops matching time from Bitacora's totals; AFK time is
   always excluded.

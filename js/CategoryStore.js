@@ -151,6 +151,12 @@ function cleanData(data) {
   return Object.keys(out).length > 0 ? out : undefined
 }
 
+function flattenName(name) {
+  var out = Array.isArray(name) ? name.slice() : []
+  if (out.length > 2) out = [out[0], out.slice(1).join(" / ")]
+  return out
+}
+
 function cleanCategory(cat) {
   var out = isObject(cat) ? clone(cat) : {}
   delete out.children
@@ -159,7 +165,7 @@ function cleanCategory(cat) {
   delete out.name_pretty
   delete out.depth
   delete out.id
-  out.name = Array.isArray(out.name) ? out.name.slice() : []
+  out.name = flattenName(out.name)
   out.rule = normalizeRule(out.rule)
   var data = cleanData(out.data)
   if (data) out.data = data
@@ -184,6 +190,14 @@ function cleanSet(set) {
       if (typeof t !== "string" || seen[t]) return false
       seen[t] = true
       return true
+    }).map(function (t) {
+      try {
+        var parsed = JSON.parse(t)
+        if (Array.isArray(parsed) && parsed.every(function (s) {
+          return typeof s === "string"
+        })) return nameKey(flattenName(parsed))
+      } catch (e) {}
+      return t
     })
   }
   return out
@@ -524,6 +538,7 @@ function findCollision(classes, oldName, form) {
   var leaf = typeof form.name === "string" ? form.name.trim() : ""
   if (!leaf) return "nameEmpty"
   var path = parent.concat([leaf])
+  if (path.length > 2) return "tooDeep"
   var moving = []
   if (oldName) {
     for (var i = 0; i < classes.length; ++i)
@@ -543,6 +558,7 @@ function findCollision(classes, oldName, form) {
     return !isEmptyCategoryParent(c)
   })
   for (var d = 0; d < destinations.length; ++d) {
+    if (destinations[d].length > 2) return "tooDeep"
     for (var b = 0; b < blocking.length; ++b) {
       if (nameKey(destinations[d]) === nameKey(blocking[b].name)) {
         return d === 0 ? "nameTaken" : "descendantTaken:" +
@@ -564,11 +580,21 @@ function normalizeFormFields(fields) {
 function validateEdit(classes, oldName, form) {
   var collision = findCollision(classes, oldName, form)
   if (collision) return collision
-  if (form.ruleType === "regex") {
-    if (!validateRegex(form.regex || "")) return "invalidRegex"
-    if (normalizeFormFields(form.matchFields).length === 0) return "invalidMatchFields"
-    if (parsePriority(form.priority) === undefined) return "invalidPriority"
+  var parent = Array.isArray(form.parent) ? form.parent.filter(function (s) {
+    return typeof s === "string" && s !== ""
+  }) : []
+  var name = parent.concat([String(form.name || "").trim()])
+  var isParent = name.length === 1
+  var isUncategorized = isParent && name[0].toLowerCase() === "uncategorized"
+  if (isParent) {
+    if (!validColor(form.color)) return "invalidColor"
+    if (!isUncategorized && parseCategoryScore(form.score) === undefined)
+      return "invalidParentScore"
+    return ""
   }
+  if (!validateRegex(form.regex || "")) return "invalidRegex"
+  if (normalizeFormFields(form.matchFields).length === 0) return "invalidMatchFields"
+  if (parsePriority(form.priority) === undefined) return "invalidPriority"
   if (form.inheritScore !== true && parseCategoryScore(form.score) === undefined)
     return "invalidScore"
   if (form.inheritColor !== true && !validColor(form.color))
@@ -607,7 +633,8 @@ function applyEdit(state, oldName, form) {
   })
 
   var rule
-  if (form.ruleType === "regex") {
+  var isParent = newName.length === 1
+  if (!isParent) {
     rule = isObject(form.ruleExtra) ? clone(form.ruleExtra) : {}
     rule.type = "regex"
     rule.regex = String(form.regex || "")
@@ -626,12 +653,20 @@ function applyEdit(state, oldName, form) {
 
   var existingData = target && isObject(target.data) ? clone(target.data) : {}
   var data = isObject(form.dataExtra) ? clone(form.dataExtra) : existingData
-  if (form.inheritColor === true) delete data.color
-  else data.color = form.color
-  if (form.inheritScore === true) delete data.score
-  else data.score = parseCategoryScore(form.score)
-  if (form.ignore === true) data.ignore = true
-  else delete data.ignore
+  if (isParent) {
+    data.color = form.color
+    var sc = parseCategoryScore(form.score)
+    if (sc !== undefined) data.score = sc
+    else delete data.score
+    delete data.ignore
+  } else {
+    if (form.inheritColor === true) delete data.color
+    else data.color = form.color
+    if (form.inheritScore === true) delete data.score
+    else data.score = parseCategoryScore(form.score)
+    if (form.ignore === true) data.ignore = true
+    else delete data.ignore
+  }
   var dataClean = cleanData(data)
 
   if (target) {
@@ -664,6 +699,7 @@ function applyEdit(state, oldName, form) {
 
 function addCategory(state, parentName, baseName) {
   var parent = Array.isArray(parentName) ? parentName.slice() : []
+  if (parent.length > 1) return { ok: false, error: "tooDeep" }
   baseName = typeof baseName === "string" && baseName ? baseName : "New category"
   var classes = cleanCategories(state.classes || [])
   var existing = {}
@@ -676,7 +712,10 @@ function addCategory(state, parentName, baseName) {
     counter++
   }
   var name = parent.concat([leaf])
-  classes.push({ name: name, rule: { type: "none" } })
+  classes.push({
+    name: name,
+    rule: name.length === 1 ? { type: "none" } : { type: "regex", regex: "" },
+  })
   classes = createMissingParents(classes)
   return {
     key: nameKey(name),
@@ -921,10 +960,12 @@ function exportJson(state, pretty) {
 
 function formFromCategory(cat, classes) {
   var rule = normalizeRule(cat && cat.rule)
-  var parent = cat && cat.name && cat.name.length > 1 ? cat.name.slice(0, -1) : []
+  var name = cat && Array.isArray(cat.name) ? flattenName(cat.name) : []
+  var isParent = name.length <= 1
+  var parent = name.length > 1 ? name.slice(0, -1) : []
   var storedKeys = rule.type === "regex" ? normalizeSelectKeys(rule.select_keys) : undefined
   var extra = {}
-  if (rule.type === "regex") {
+  if (!isParent && rule.type === "regex") {
     var known = {
       type: true, regex: true, ignore_case: true, priority: true, weight: true,
       select_keys: true,
@@ -942,32 +983,32 @@ function formFromCategory(cat, classes) {
   }
   var storedScore = cat && isObject(cat.data) ? cat.data.score : undefined
   var parsedScore = parseCategoryScore(storedScore)
-  var priorityValue = rule.type === "regex"
+  var priorityValue = !isParent && rule.type === "regex"
     ? (rule.priority !== undefined ? rule.priority : rule.weight) : undefined
-  return {
-    oldName: cat && Array.isArray(cat.name) ? cat.name.slice() : null,
-    name: cat && Array.isArray(cat.name) ? cat.name[cat.name.length - 1] : "",
+  var base = {
+    oldName: cat && Array.isArray(cat.name) ? name.slice() : null,
+    name: name.length > 0 ? name[name.length - 1] : "",
     parent: parent,
-    ruleType: rule.type === "regex" ? "regex" : "none",
-    regex: rule.type === "regex" ? String(rule.regex || "") : "",
-    ignoreCase: rule.ignore_case === true,
-    matchFields: storedKeys
-      ? normalizeFormFields(storedKeys)
-      : ["app", "title"],
+    ruleType: isParent ? "none" : "regex",
+    regex: !isParent && rule.type === "regex" ? String(rule.regex || "") : "",
+    ignoreCase: !isParent && rule.type === "regex" && rule.ignore_case === true,
+    matchFields: !isParent && storedKeys
+      ? normalizeFormFields(storedKeys) : ["app", "title"],
     priority: typeof priorityValue === "number" && Number.isInteger(priorityValue)
       ? String(priorityValue) : "",
     ruleExtra: extra,
     dataExtra: dataExtra,
-    inheritColor: !ownColor(cat),
-    inheritedColor: cat && Array.isArray(cat.name) && cat.name.length > 1
-      ? effectiveColor({ name: cat.name.slice(0, -1) }, classes)
-      : null,
-    color: ownColor(cat) || effectiveColor(cat, classes) || "#7aa2f7",
-    inheritScore: storedScore === null || storedScore === undefined,
+    inheritColor: isParent ? false : !ownColor(cat),
+    inheritedColor: !isParent && name.length > 1
+      ? effectiveColor({ name: name.slice(0, -1) }, classes) : null,
+    color: ownColor(cat) || (!isParent ? effectiveColor(cat, classes) : null)
+      || "#7aa2f7",
+    inheritScore: isParent ? false : (storedScore === null || storedScore === undefined),
     score: parsedScore !== undefined ? String(parsedScore)
       : (storedScore !== undefined && storedScore !== null ? String(storedScore) : ""),
-    ignore: !!(cat && isObject(cat.data) && cat.data.ignore === true),
+    ignore: !isParent && !!(cat && isObject(cat.data) && cat.data.ignore === true),
   }
+  return base
 }
 
 if (typeof module !== "undefined" && module.exports) {
@@ -978,6 +1019,7 @@ if (typeof module !== "undefined" && module.exports) {
   deepEqual: deepEqual,
   nameKey: nameKey,
   normalizeRule: normalizeRule,
+  flattenName: flattenName,
   normalizeSelectKeys: normalizeSelectKeys,
   normalizeFormFields: normalizeFormFields,
   cleanCategory: cleanCategory,

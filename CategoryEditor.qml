@@ -40,6 +40,8 @@ Item {
     })
     property string editingOldKey: ""
     property var editingOldName: null
+    readonly property bool formIsChild: !!editor.form
+        && Array.isArray(editor.form.parent) && editor.form.parent.length > 0
     property string formError: ""
     property string message: ""
     property bool messageError: false
@@ -83,9 +85,14 @@ Item {
 
     readonly property string titleText: {
         if (editor.view === "edit") {
-            return editor.editingOldKey
-                ? strings.t("editor.editTitle")
-                : strings.t("editor.newTitle")
+            if (editor.editingOldKey) {
+                return editor.formIsChild
+                    ? strings.t("editor.editChildTitle")
+                    : strings.t("editor.editParentTitle")
+            }
+            return editor.formIsChild
+                ? strings.t("editor.newChildTitle")
+                : strings.t("editor.newParentTitle")
         }
         if (editor.view === "import")
             return strings.t("editor.importTitle")
@@ -121,7 +128,7 @@ Item {
         var flat = CategoryStore.createMissingParents(editor.draft.classes || [])
         for (var i = 0; i < flat.length; ++i) {
             var name = flat[i].name
-            if (!Array.isArray(name) || name.length === 0)
+            if (!Array.isArray(name) || name.length !== 1)
                 continue
             if (exclude && exclude.length > 0 && editor.isPrefix(name, exclude))
                 continue
@@ -349,6 +356,8 @@ Item {
         if (code === "invalidColor") return strings.t("editor.errColor")
         if (code === "invalidMatchFields") return strings.t("editor.errMatchFields")
         if (code === "notFound") return strings.t("editor.errNotFound")
+        if (code === "tooDeep") return strings.t("editor.errTooDeep")
+        if (code === "invalidParentScore") return strings.t("editor.errParentScore")
         return strings.t("editor.errGeneric")
     }
 
@@ -369,11 +378,16 @@ Item {
 
     function openNew(parentName) {
         var parent = Array.isArray(parentName) ? parentName.slice() : []
+        var isChild = parent.length > 0
         editor.editingOldKey = ""
         editor.editingOldName = null
         editor.form = Object.assign(editor.blankForm(), {
             name: editor.uniqueCategoryName(parent),
-            parent: parent
+            parent: parent,
+            ruleType: isChild ? "regex" : "none",
+            inheritColor: !isChild,
+            inheritScore: !isChild,
+            score: ""
         })
         editor.formError = ""
         editor.confirmDeleteCategory = false
@@ -465,8 +479,11 @@ Item {
         if (!cat || !cat.rule)
             return strings.t("editor.noRule")
         var rule = cat.rule
-        if (rule.type !== "regex")
-            return strings.t("editor.noRule")
+        if (rule.type !== "regex") {
+            return cat.name && cat.name.length === 1
+                ? strings.t("editor.parentCategory")
+                : strings.t("editor.noRule")
+        }
         var regex = String(rule.regex || "")
         if (!regex)
             return strings.t("editor.regexEmpty")
@@ -1548,6 +1565,7 @@ Item {
                                             onClicked: editor.openEdit(modelData)
                                         }
                                         SoftButton {
+                                            visible: modelData.depth === 0
                                             compact: true
                                             glyph: "+"
                                             onClicked: editor.openNew(
@@ -1580,7 +1598,7 @@ Item {
                                 }
                                 Text {
                                     textFormat: Text.PlainText
-                                    text: editor.strings.t("editor.addCategory")
+                                    text: editor.strings.t("editor.addParent")
                                     color: editor.textColor
                                     font.family: Style.font.family
                                     font.pixelSize: Style.font.bodySmall
@@ -1630,6 +1648,7 @@ Item {
                         }
 
                         Column {
+                            visible: editor.formIsChild
                             width: parent.width
                             spacing: Style.space(4)
                             FieldLabel {
@@ -1745,22 +1764,13 @@ Item {
                             FieldLabel {
                                 text: editor.strings.t("editor.rule")
                             }
-                            RowLayout {
-                                spacing: Style.space(5)
-                                ChoiceChip {
-                                    label: editor.strings.t("editor.ruleNone")
-                                    selected: editor.form.ruleType === "none"
-                                    onClicked: editor.setForm("ruleType", "none")
-                                }
-                                ChoiceChip {
-                                    label: editor.strings.t("editor.ruleRegex")
-                                    selected: editor.form.ruleType === "regex"
-                                    onClicked: editor.setForm("ruleType", "regex")
-                                }
+                            HintText {
+                                visible: !editor.formIsChild
+                                text: editor.strings.t("editor.parentNoRuleHint")
                             }
 
                             Column {
-                                visible: editor.form.ruleType === "regex"
+                                visible: editor.formIsChild
                                 width: parent.width
                                 spacing: Style.space(5)
 
@@ -1773,7 +1783,7 @@ Item {
                                     text: editor.form.regex
                                     placeholder: editor.strings.t(
                                         "editor.regexPlaceholder")
-                                    invalid: editor.form.ruleType === "regex"
+                                    invalid: editor.formIsChild
                                         && editor.form.regex.length > 0
                                         && !CategoryStore.validateRegex(
                                             editor.form.regex)
@@ -1853,13 +1863,15 @@ Item {
                                 text: editor.strings.t("editor.color")
                             }
                             ToggleRow {
+                                visible: editor.formIsChild
                                 label: editor.strings.t("editor.inheritColor")
                                 checked: editor.form.inheritColor
                                 onToggled: editor.setForm("inheritColor",
                                     !editor.form.inheritColor)
                             }
                             RowLayout {
-                                visible: editor.form.inheritColor
+                                visible: editor.formIsChild
+                                    && editor.form.inheritColor
                                     && !!editor.form.inheritedColor
                                 spacing: Style.space(6)
                                 Rectangle {
@@ -1881,7 +1893,8 @@ Item {
                                 }
                             }
                             Column {
-                                visible: !editor.form.inheritColor
+                                visible: !editor.formIsChild
+                                    || !editor.form.inheritColor
                                 width: parent.width
                                 spacing: Style.space(5)
                                 RowLayout {
@@ -1946,13 +1959,15 @@ Item {
                                 text: editor.strings.t("editor.score")
                             }
                             ToggleRow {
+                                visible: editor.formIsChild
                                 label: editor.strings.t("editor.inheritScore")
                                 checked: editor.form.inheritScore
                                 onToggled: editor.setForm("inheritScore",
                                     !editor.form.inheritScore)
                             }
                             Column {
-                                visible: !editor.form.inheritScore
+                                visible: !editor.formIsChild
+                                    || !editor.form.inheritScore
                                 width: parent.width
                                 spacing: Style.space(4)
                                 StyledField {
@@ -1968,7 +1983,9 @@ Item {
                                     }
                                 }
                                 HintText {
-                                    text: editor.strings.t("editor.scoreHint")
+                                    text: editor.formIsChild
+                                        ? editor.strings.t("editor.scoreHint")
+                                        : editor.strings.t("editor.scoreParentHint")
                                 }
                             }
                         }
@@ -1976,6 +1993,7 @@ Item {
                         RuleLine {}
 
                         Column {
+                            visible: editor.formIsChild
                             width: parent.width
                             spacing: Style.space(4)
                             ToggleRow {

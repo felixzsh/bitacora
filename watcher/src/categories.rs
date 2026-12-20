@@ -157,6 +157,15 @@ fn name_key(name: &[String]) -> String {
     serde_json::to_string(name).unwrap_or_default()
 }
 
+// Bitacora's simplified taxonomy supports two levels: parent and child.
+// Deeper ActivityWatch paths collapse into a single child label.
+fn flatten_name(name: &[String]) -> Vec<String> {
+    if name.len() <= 2 {
+        return name.to_vec();
+    }
+    vec![name[0].clone(), name[1..].join(" / ")]
+}
+
 fn parse_categories(value: Option<&Value>) -> Vec<RawCategory> {
     let Some(items) = value.and_then(Value::as_array) else {
         return Vec::new();
@@ -184,12 +193,9 @@ fn category_rank(name_len: usize, priority: Option<f64>, weight: Option<f64>) ->
     }
 }
 
-fn build_candidate(raw: &RawCategory) -> Candidate {
+fn build_candidate(name: Vec<String>, raw: &RawCategory) -> Candidate {
     let rule = raw.rule.as_ref();
-    let is_regex = match rule.and_then(|r| r.kind.as_ref()) {
-        Some(Value::String(kind)) if kind == "regex" => true,
-        _ => false,
-    };
+    let is_regex = matches!(rule.and_then(|r| r.kind.as_ref()), Some(Value::String(kind)) if kind == "regex");
     let (regex, matches_app, matches_title) = if is_regex {
         let rule = rule.expect("rule present when type is regex");
         let pattern = rule.regex.as_deref().unwrap_or("");
@@ -229,12 +235,13 @@ fn build_candidate(raw: &RawCategory) -> Candidate {
         Some(r) => (r.priority, r.weight),
         None => (None, None),
     };
+    let name_len = name.len();
     Candidate {
-        name: raw.name.clone(),
+        name,
         regex,
         matches_app,
         matches_title,
-        rank: category_rank(raw.name.len(), priority, weight),
+        rank: category_rank(name_len, priority, weight),
         own_color: raw
             .data
             .as_ref()
@@ -341,7 +348,7 @@ impl Categories {
             .map(|set| set.tombstones.iter().map(String::as_str).collect())
             .unwrap_or_default();
         let mut seen: HashSet<String> = HashSet::new();
-        let mut candidates: Vec<Candidate> = Vec::new();
+        let mut merged: Vec<&RawCategory> = Vec::new();
         for (index, set) in ordered.iter().enumerate() {
             for raw in &set.categories {
                 let key = name_key(&raw.name);
@@ -349,9 +356,13 @@ impl Categories {
                     continue;
                 }
                 seen.insert(key);
-                candidates.push(build_candidate(raw));
+                merged.push(raw);
             }
         }
+        let candidates: Vec<Candidate> = merged
+            .into_iter()
+            .map(|raw| build_candidate(flatten_name(&raw.name), raw))
+            .collect();
 
         let mut own_colors: HashMap<String, String> = HashMap::new();
         for candidate in &candidates {
@@ -549,6 +560,9 @@ mod tests {
         assert_eq!(color, "#4ADE80");
         let i = c.classify("spotify", "");
         assert_eq!(c.info(i).0, "Media>Music");
+        // Three-level ActivityWatch defaults collapse to two levels.
+        let i = c.classify("activitywatch", "");
+        assert_eq!(c.info(i).0, "Work>Programming / ActivityWatch");
     }
 
     #[test]

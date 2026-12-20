@@ -25,7 +25,7 @@ assert.ok(fresh.classes.some(c => c.name.join(">") === "Uncategorized"))
 // cleanCategory normalizes rules, select_keys and drops UI-only fields.
 let cleaned = C.cleanCategory({
   id: 4,
-  name: ["A"],
+  name: ["P", "A"],
   rule: { type: "regex", regex: "x", select_keys: ["app", "app", "", "title"] },
   parent: [],
   children: [],
@@ -34,9 +34,14 @@ assert.deepStrictEqual(cleaned.rule, {
   type: "regex", regex: "x", select_keys: ["app", "title"],
 })
 assert.strictEqual(cleaned.id, undefined)
+assert.deepStrictEqual(C.cleanCategory({ name: ["Parent"], rule: { type: "regex", regex: "x" } }).rule, {
+  type: "regex", regex: "x",
+})
 assert.deepStrictEqual(C.cleanCategory({ name: ["N"], rule: { type: null } }).rule, {
   type: "none",
 })
+assert.deepStrictEqual(C.cleanCategory({ name: ["A", "B", "C"], rule: { type: "none" } }).name,
+  ["A", "B / C"])
 
 // Hierarchy inserts missing parents and flattens according to expansion.
 let state = stateFrom([
@@ -84,24 +89,41 @@ let treeState = stateFrom([
 let f = C.formFromCategory(C.createMissingParents(treeState.classes)[0], treeState.classes)
 f.name = "New"
 let renamed = C.applyEdit(treeState, ["Old"], {
-  name: "New", parent: [], ruleType: "none", inheritColor: true, inheritScore: true,
+  name: "New", parent: [], ruleType: "none",
+  color: "#7aa2f7", score: "5", inheritColor: false, inheritScore: false,
 })
 assert.strictEqual(renamed.ok, true)
 assert.ok(renamed.state.classes.some(c => c.name.join(">") === "New>Child"))
 
-// Validation rejects bad regex/priority/score.
+// Validation rejects bad regex/priority/score and enforces two levels.
 assert.strictEqual(C.validateEdit(state.classes, null, {
-  name: "X", parent: [], ruleType: "regex", regex: "(",
-  inheritColor: true, inheritScore: true,
+  name: "X", parent: ["Work"], regex: "(",
+  matchFields: ["app", "title"], inheritColor: true, inheritScore: true,
 }), "invalidRegex")
 assert.strictEqual(C.validateEdit(state.classes, null, {
-  name: "X", parent: [], ruleType: "regex", regex: "abc", priority: "1.5",
+  name: "X", parent: ["Work"], regex: "abc", priority: "1.5",
   matchFields: ["app", "title"], inheritColor: true, inheritScore: true,
 }), "invalidPriority")
 assert.strictEqual(C.validateEdit(state.classes, null, {
-  name: "X", parent: [], ruleType: "regex", regex: "abc", priority: "",
+  name: "X", parent: ["Work"], regex: "abc", priority: "",
   matchFields: [], inheritColor: true, inheritScore: true,
 }), "invalidMatchFields")
+assert.strictEqual(C.validateEdit(state.classes, null, {
+  name: "X", parent: ["Work", "Code"], regex: "abc",
+  matchFields: ["app"], inheritColor: true, inheritScore: true,
+}), "tooDeep")
+assert.strictEqual(C.validateEdit(state.classes, null, {
+  name: "ParentX", parent: [], color: "#7aa2f7", score: "",
+}), "invalidParentScore")
+let newParent = C.applyEdit(state, null, {
+  name: "ParentX", parent: [], ruleType: "regex", regex: "ignored",
+  color: "#123456", score: "7", inheritColor: true, inheritScore: true,
+})
+assert.strictEqual(newParent.ok, true)
+let parentCat = newParent.state.classes.find(c => c.name.join(">") === "ParentX")
+assert.deepStrictEqual(parentCat.rule, { type: "none" })
+assert.strictEqual(parentCat.data.score, 7)
+assert.strictEqual(parentCat.data.color, "#123456")
 assert.strictEqual(C.parseCategoryScore("1,5"), 1.5)
 assert.strictEqual(C.parseCategoryScore("1,000"), undefined)
 
