@@ -72,8 +72,6 @@ BarWidget {
         ? root.report.today : null
     readonly property var week: root.report && root.report.week
         ? root.report.week : null
-    readonly property var current: root.report && root.report.current
-        ? root.report.current : null
     readonly property var categories: root.today && root.today.categories
         ? root.today.categories : []
     readonly property var apps: root.today && root.today.apps
@@ -150,7 +148,7 @@ BarWidget {
         if (root.service && root.service.error && !root.report)
             return strings.t("tooltip.error")
         var total = root.fmtDuration(root.todayTotal)
-        var c = root.current
+        var c = root.report && root.report.current ? root.report.current : null
         if (c && c.app) {
             var app = Format.safeText(c.app, 40)
             var label = Format.safeText(c.label || c.category || "", 30)
@@ -402,75 +400,99 @@ BarWidget {
                 }
             }
 
-            // ---- Current window ----------------------------------------
-            Rectangle {
+            // ---- Day timeline ------------------------------------------
+            Column {
                 visible: root.dataVisible
                 width: parent.width
-                height: statusRow.implicitHeight + Style.space(14)
-                radius: Style.space(6)
-                color: root.trackColor
+                spacing: Style.space(5)
 
-                RowLayout {
-                    id: statusRow
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.leftMargin: Style.space(10)
-                    anchors.rightMargin: Style.space(10)
-                    spacing: Style.space(8)
+                SectionTitle { text: strings.t("panel.timeline") }
+                Rectangle {
+                    id: timelineTrack
+                    width: parent.width
+                    height: Style.space(14)
+                    radius: Style.space(4)
+                    color: root.trackColor
+                    clip: true
 
-                    Rectangle {
-                        width: Style.space(8)
-                        height: width
-                        radius: width / 2
-                        color: root.current
-                            ? root.colorFor(root.current.color, Commons.Color.accent)
-                            : root.dimText
-                    }
-                    Column {
-                        Layout.fillWidth: true
-                        spacing: 1
-                        Text {
-                            width: parent.width
-                            textFormat: Text.PlainText
-                            text: root.current
-                                ? Format.safeText(root.current.app, 48)
-                                : strings.t("panel.noWindow")
-                            color: root.textColor
-                            font.family: Style.font.family
-                            font.pixelSize: Style.font.body
-                            font.bold: true
-                            elide: Text.ElideRight
-                        }
-                        Text {
-                            width: parent.width
-                            textFormat: Text.PlainText
-                            text: {
-                                if (!root.current)
-                                    return strings.t("panel.waiting")
-                                var prefix = root.current.afk
-                                    ? strings.t("panel.away") + " · " : ""
-                                return prefix
-                                    + Format.safeText(root.current.title, 80)
+                    Item {
+                        anchors.fill: parent
+                        Repeater {
+                            model: root.segments
+                            Rectangle {
+                                readonly property real dayMs: 86400000
+                                readonly property real startFrac: Math.max(0,
+                                    Math.min(1,
+                                        (Number(modelData.start_ms)
+                                            - Number(root.report.day_start_ms))
+                                            / dayMs))
+                                readonly property real endFrac: Math.max(0,
+                                    Math.min(1,
+                                        (Number(modelData.end_ms)
+                                            - Number(root.report.day_start_ms))
+                                            / dayMs))
+                                x: timelineTrack.width * startFrac
+                                width: Math.max(1,
+                                    timelineTrack.width
+                                        * Math.max(0, endFrac - startFrac))
+                                height: timelineTrack.height
+                                color: root.categoryColor(modelData.category)
+                                opacity: 0.9
                             }
-                            color: root.dimText
-                            font.family: Style.font.family
-                            font.pixelSize: Style.font.bodySmall
-                            elide: Text.ElideRight
+                        }
+                        Rectangle {
+                            width: 1
+                            height: parent.height
+                            color: Util.alpha(Commons.Color.popups.text, 0.7)
+                            x: timelineTrack.width * Math.max(0, Math.min(1,
+                                root.report
+                                    ? (Number(root.report.now_ms)
+                                        - Number(root.report.day_start_ms)) / 86400000
+                                    : 0))
                         }
                     }
+                }
+                RowLayout {
+                    width: parent.width
+                    spacing: 0
                     Text {
-                        visible: !!root.current && !root.current.afk
                         textFormat: Text.PlainText
-                        text: root.current
-                            ? Format.safeText(
-                                root.current.label || root.current.category, 24)
-                            : ""
+                        text: "00"
                         color: root.dimText
                         font.family: Style.font.family
-                        font.pixelSize: Style.font.bodySmall
-                        elide: Text.ElideRight
-                        Layout.maximumWidth: Style.space(110)
+                        font.pixelSize: Style.font.caption
+                    }
+                    Item { Layout.fillWidth: true }
+                    Text {
+                        textFormat: Text.PlainText
+                        text: "06"
+                        color: root.dimText
+                        font.family: Style.font.family
+                        font.pixelSize: Style.font.caption
+                    }
+                    Item { Layout.fillWidth: true }
+                    Text {
+                        textFormat: Text.PlainText
+                        text: "12"
+                        color: root.dimText
+                        font.family: Style.font.family
+                        font.pixelSize: Style.font.caption
+                    }
+                    Item { Layout.fillWidth: true }
+                    Text {
+                        textFormat: Text.PlainText
+                        text: "18"
+                        color: root.dimText
+                        font.family: Style.font.family
+                        font.pixelSize: Style.font.caption
+                    }
+                    Item { Layout.fillWidth: true }
+                    Text {
+                        textFormat: Text.PlainText
+                        text: "24"
+                        color: root.dimText
+                        font.family: Style.font.family
+                        font.pixelSize: Style.font.caption
                     }
                 }
             }
@@ -652,103 +674,6 @@ BarWidget {
                         color: root.dimText
                         font.family: Style.font.family
                         font.pixelSize: Style.font.bodySmall
-                    }
-                }
-            }
-
-            // ---- Day timeline ------------------------------------------
-            Column {
-                visible: root.dataVisible && root.todayTotal > 0
-                width: parent.width
-                spacing: Style.space(5)
-
-                SectionTitle { text: strings.t("panel.timeline") }
-                Rectangle {
-                    id: timelineTrack
-                    width: parent.width
-                    height: Style.space(14)
-                    radius: Style.space(4)
-                    color: root.trackColor
-                    clip: true
-
-                    Item {
-                        anchors.fill: parent
-                        Repeater {
-                            model: root.segments
-                            Rectangle {
-                                readonly property real dayMs: 86400000
-                                readonly property real startFrac: Math.max(0,
-                                    Math.min(1,
-                                        (Number(modelData.start_ms)
-                                            - Number(root.report.day_start_ms))
-                                            / dayMs))
-                                readonly property real endFrac: Math.max(0,
-                                    Math.min(1,
-                                        (Number(modelData.end_ms)
-                                            - Number(root.report.day_start_ms))
-                                            / dayMs))
-                                x: timelineTrack.width * startFrac
-                                width: Math.max(1,
-                                    timelineTrack.width
-                                        * Math.max(0, endFrac - startFrac))
-                                height: timelineTrack.height
-                                color: root.categoryColor(modelData.category)
-                                opacity: 0.9
-                            }
-                        }
-                        Rectangle {
-                            width: 1
-                            height: parent.height
-                            color: Util.alpha(Commons.Color.popups.text, 0.7)
-                            x: timelineTrack.width * Math.max(0, Math.min(1,
-                                root.report
-                                    ? (Number(root.report.now_ms)
-                                        - Number(root.report.day_start_ms)) / 86400000
-                                    : 0))
-                        }
-                    }
-                }
-                RowLayout {
-                    width: parent.width
-                    spacing: 0
-                    Text {
-                        textFormat: Text.PlainText
-                        text: "00"
-                        color: root.dimText
-                        font.family: Style.font.family
-                        font.pixelSize: Style.font.caption
-                    }
-                    Item { Layout.fillWidth: true }
-                    Text {
-                        textFormat: Text.PlainText
-                        text: "06"
-                        color: root.dimText
-                        font.family: Style.font.family
-                        font.pixelSize: Style.font.caption
-                    }
-                    Item { Layout.fillWidth: true }
-                    Text {
-                        textFormat: Text.PlainText
-                        text: "12"
-                        color: root.dimText
-                        font.family: Style.font.family
-                        font.pixelSize: Style.font.caption
-                    }
-                    Item { Layout.fillWidth: true }
-                    Text {
-                        textFormat: Text.PlainText
-                        text: "18"
-                        color: root.dimText
-                        font.family: Style.font.family
-                        font.pixelSize: Style.font.caption
-                    }
-                    Item { Layout.fillWidth: true }
-                    Text {
-                        textFormat: Text.PlainText
-                        text: "24"
-                        color: root.dimText
-                        font.family: Style.font.family
-                        font.pixelSize: Style.font.caption
                     }
                 }
             }
