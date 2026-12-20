@@ -691,17 +691,32 @@ BarWidget {
                         }
                     }
 
-                    Rectangle {
+                    Canvas {
+                        id: nowLine
                         visible: root.chartCurrentIndex >= 0
                         x: root.chartCurrentIndex * (chartArea.barWidth
                             + root.chartSpacing)
                             + chartArea.barWidth / 2 - width / 2
                         y: -Style.space(2)
-                        width: 2
+                        width: 1
                         height: Style.space(46) + Style.space(4)
-                        radius: width / 2
-                        color: root.textColor
-                        opacity: 0.8
+                        opacity: 0.42
+                        onPaint: {
+                            var ctx = getContext("2d")
+                            ctx.clearRect(0, 0, width, height)
+                            ctx.strokeStyle = root.textColor
+                            ctx.lineWidth = 1
+                            ctx.setLineDash([3, 3])
+                            ctx.beginPath()
+                            ctx.moveTo(0.5, 0)
+                            ctx.lineTo(0.5, height)
+                            ctx.stroke()
+                        }
+                        Connections {
+                            target: root
+                            function onTextColorChanged() { nowLine.requestPaint() }
+                        }
+                        onHeightChanged: requestPaint()
                     }
 
                     MouseArea {
