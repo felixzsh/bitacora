@@ -108,6 +108,33 @@ BarWidget {
                 return i
         return -1
     }
+    readonly property real ringSize: Style.space(132)
+    readonly property real ringThickness: Style.space(18)
+    readonly property var categorySlices: {
+        var list = root.categories || []
+        var total = 0
+        for (var i = 0; i < list.length; ++i)
+            total += Math.max(0, Number(list[i].seconds) || 0)
+        if (total <= 0)
+            return []
+        var out = []
+        var acc = 0
+        for (var j = 0; j < list.length; ++j) {
+            var secs = Math.max(0, Number(list[j].seconds) || 0)
+            if (secs <= 0)
+                continue
+            var start = acc / total
+            acc += secs
+            out.push({
+                label: Format.safeText(list[j].label || list[j].id, 28),
+                color: root.colorFor(list[j].color, Commons.Color.accent),
+                seconds: secs,
+                startFrac: start,
+                endFrac: acc / total
+            })
+        }
+        return out
+    }
     readonly property bool dataVisible: !!root.report && root.report.available === true
     readonly property bool setupVisible: !root.report
         && (!root.service || !!root.service.error)
@@ -168,6 +195,15 @@ BarWidget {
         if (bar.is_future === true)
             return 0.16
         return (Number(bar.seconds) || 0) > 0 ? 0.52 : 0.22
+    }
+
+    function ringTooltipText(slice) {
+        if (!slice)
+            return ""
+        var pct = root.statsTotal > 0
+            ? Math.round(slice.seconds / root.statsTotal * 100) : 0
+        return slice.label + "\n" + root.fmtDuration(slice.seconds)
+            + " · " + root.fmtNum(pct) + "%"
     }
 
     function chartTooltipText(bar, index) {
@@ -771,73 +807,187 @@ BarWidget {
                     font.family: Style.font.family
                     font.pixelSize: Style.font.bodySmall
                 }
-                Rectangle {
-                    visible: root.categories.length > 0
-                    width: parent.width
-                    height: Style.space(10)
-                    radius: height / 2
-                    color: root.trackColor
-                    clip: true
 
-                    Row {
-                        anchors.fill: parent
-                        Repeater {
-                            model: root.categories
-                            Rectangle {
-                                height: parent.height
-                                width: root.statsTotal > 0
-                                    ? parent.width
-                                        * Math.max(0, Number(modelData.seconds) || 0)
-                                        / root.statsTotal
-                                    : 0
-                                color: root.colorFor(modelData.color, Commons.Color.accent)
+                Item {
+                    visible: root.statsTotal > 0
+                        && root.categorySlices.length > 0
+                    width: parent.width
+                    height: root.ringSize
+
+                    Item {
+                        id: ringItem
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        width: root.ringSize
+                        height: root.ringSize
+
+                        Canvas {
+                            id: ringCanvas
+                            anchors.fill: parent
+                            property var slices: root.categorySlices
+                            property int hovered: ringMouse.hoveredIndex
+                            property color track: root.trackColor
+                            onSlicesChanged: requestPaint()
+                            onHoveredChanged: requestPaint()
+                            onTrackChanged: requestPaint()
+                            onWidthChanged: requestPaint()
+                            onPaint: {
+                                var ctx = getContext("2d")
+                                ctx.clearRect(0, 0, width, height)
+                                var cx = width / 2
+                                var cy = height / 2
+                                var ro = Math.min(width, height) / 2 - 1
+                                var ri = ro - root.ringThickness
+                                ctx.beginPath()
+                                ctx.arc(cx, cy, (ro + ri) / 2, 0, Math.PI * 2)
+                                ctx.lineWidth = root.ringThickness
+                                ctx.strokeStyle = track
+                                ctx.stroke()
+                                var list = slices || []
+                                var gap = list.length > 1 ? 0.03 : 0
+                                for (var i = 0; i < list.length; ++i) {
+                                    var s = list[i]
+                                    var a0 = s.startFrac * Math.PI * 2
+                                        - Math.PI / 2 + gap / 2
+                                    var a1 = s.endFrac * Math.PI * 2
+                                        - Math.PI / 2 - gap / 2
+                                    if (a1 <= a0)
+                                        continue
+                                    ctx.beginPath()
+                                    ctx.arc(cx, cy, ro - 1, a0, a1, false)
+                                    ctx.arc(cx, cy, ri + 1, a1, a0, true)
+                                    ctx.closePath()
+                                    ctx.globalAlpha = (hovered < 0
+                                        || hovered === i) ? 1.0 : 0.32
+                                    ctx.fillStyle = s.color
+                                    ctx.fill()
+                                }
+                                ctx.globalAlpha = 1.0
                             }
                         }
+
+                        Column {
+                            anchors.centerIn: ringCanvas
+                            spacing: 0
+
+                            Text {
+                                textFormat: Text.PlainText
+                                text: root.fmtDuration(root.statsTotal)
+                                color: root.textColor
+                                font.family: Style.font.family
+                                font.pixelSize: Style.font.body
+                                font.bold: true
+                            }
+                            Text {
+                                textFormat: Text.PlainText
+                                text: strings.t("panel.focused")
+                                color: root.dimText
+                                font.family: Style.font.family
+                                font.pixelSize: Style.font.caption
+                            }
+                        }
+
+                        MouseArea {
+                            id: ringMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            property int hoveredIndex: -1
+
+                            function updateHover(mx, my) {
+                                var list = root.categorySlices
+                                if (!list || list.length === 0) {
+                                    hoveredIndex = -1
+                                    return
+                                }
+                                var cx = width / 2
+                                var cy = height / 2
+                                var dx = mx - cx
+                                var dy = my - cy
+                                var dist = Math.sqrt(dx * dx + dy * dy)
+                                var ro = Math.min(width, height) / 2 - 1
+                                var ri = ro - root.ringThickness
+                                if (dist < ri || dist > ro) {
+                                    hoveredIndex = -1
+                                    return
+                                }
+                                var ang = Math.atan2(dy, dx) + Math.PI / 2
+                                if (ang < 0)
+                                    ang += Math.PI * 2
+                                var frac = ang / (Math.PI * 2)
+                                hoveredIndex = -1
+                                for (var i = 0; i < list.length; ++i) {
+                                    if (frac >= list[i].startFrac
+                                            && frac <= list[i].endFrac) {
+                                        hoveredIndex = i
+                                        return
+                                    }
+                                }
+                            }
+
+                            onPositionChanged: function (mouse) {
+                                updateHover(mouse.x, mouse.y)
+                            }
+                            onExited: hoveredIndex = -1
+                        }
+
+                        PanelToolTip {
+                            visible: ringMouse.hoveredIndex >= 0
+                                && ringMouse.hoveredIndex
+                                    < root.categorySlices.length
+                            delay: 0
+                            fontFamily: Style.font.family
+                            x: Math.max(0, Math.min(ringItem.width - width,
+                                ringItem.width / 2 - width / 2))
+                            y: -height - Style.space(6)
+                            text: visible
+                                ? root.ringTooltipText(
+                                    root.categorySlices[ringMouse.hoveredIndex])
+                                : ""
+                        }
                     }
-                }
-                Grid {
-                    visible: root.categories.length > 0
-                    width: parent.width
-                    columns: 2
-                    columnSpacing: Style.space(12)
-                    rowSpacing: Style.space(4)
 
-                    Repeater {
-                        model: root.categories.slice(0, 4)
-                        Item {
-                            width: (parent.width - parent.columnSpacing) / 2
-                            height: legendRow.implicitHeight
+                    Column {
+                        x: root.ringSize + Style.space(14)
+                        y: Style.space(10)
+                        width: parent.width - root.ringSize - Style.space(14)
+                        spacing: Style.space(7)
 
-                            RowLayout {
-                                id: legendRow
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: Style.space(6)
+                        Repeater {
+                            model: root.categorySlices
+                            Item {
+                                width: parent.width
+                                height: legendText.implicitHeight
+                                opacity: ringMouse.hoveredIndex < 0
+                                    || ringMouse.hoveredIndex === index
+                                    ? 1.0 : 0.42
 
-                                Rectangle {
-                                    width: Style.space(7)
-                                    height: width
-                                    radius: width / 2
-                                    color: root.colorFor(
-                                        modelData.color, Commons.Color.accent)
-                                }
-                                Text {
-                                    Layout.fillWidth: true
-                                    textFormat: Text.PlainText
-                                    text: Format.safeText(
-                                        modelData.label || modelData.id, 22)
-                                    color: root.textColor
-                                    font.family: Style.font.family
-                                    font.pixelSize: Style.font.bodySmall
-                                    elide: Text.ElideRight
-                                }
-                                Text {
-                                    textFormat: Text.PlainText
-                                    text: root.fmtDuration(modelData.seconds)
-                                    color: root.dimText
-                                    font.family: Style.font.family
-                                    font.pixelSize: Style.font.bodySmall
+                                RowLayout {
+                                    anchors.fill: parent
+                                    spacing: Style.space(6)
+
+                                    Rectangle {
+                                        width: Style.space(7)
+                                        height: width
+                                        radius: width / 2
+                                        color: modelData.color
+                                    }
+                                    Text {
+                                        id: legendText
+                                        Layout.fillWidth: true
+                                        textFormat: Text.PlainText
+                                        text: modelData.label
+                                        color: root.textColor
+                                        font.family: Style.font.family
+                                        font.pixelSize: Style.font.bodySmall
+                                        elide: Text.ElideRight
+                                    }
+                                    Text {
+                                        textFormat: Text.PlainText
+                                        text: root.fmtDuration(modelData.seconds)
+                                        color: root.dimText
+                                        font.family: Style.font.family
+                                        font.pixelSize: Style.font.bodySmall
+                                    }
                                 }
                             }
                         }
