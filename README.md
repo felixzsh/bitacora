@@ -1,110 +1,54 @@
 # Bitacora
 
-Plugin de Omarchy que muestra dónde se va tu tiempo, con **ActivityWatch** como
-motor de datos. Un watcher propio en Rust, muy liviano, observa la ventana
-activa de Hyprland y el estado de inactividad; el panel de Quickshell muestra
-tiempo enfocado por app y categoría, línea del día, tendencia de 7 días e
-insights.
+Where your time goes on Omarchy, powered by ActivityWatch.
 
-## Piezas
+Bitacora is an Omarchy shell plugin plus a small Rust watcher. It tracks the
+focused Hyprland window and idle time, sends the data to ActivityWatch, and
+shows focused time per app and category in the bar, with a panel containing
+today's categories, top apps, a day timeline, a 7-day trend and quick insights.
 
-- `watcher/` — binario Rust `bitacora`:
-  - `watch`: consulta el socket IPC de Hyprland (sin `hyprctl`, sin tokio, sin
-    polling de procesos) y envía heartbeats a `aw-server` en los buckets
-    estándar `aw-watcher-window_<host>` (`currentwindow`) y
-    `aw-watcher-afk_<host>` (`afkstatus`, usando `ext-idle-notify-v1`).
-  - `report`: lee eventos de ActivityWatch, resta el tiempo AFK, aplica las
-    reglas de categorías de la config y emite un JSON compacto para QML.
-- `Service.qml` + `BarWidget.qml` — plugin de Omarchy (`service` +
-  `bar-widget`): widget de barra y panel con detalle.
-- `config/config.toml` — categorías por regex (app o título) y ajustes.
-- `install.sh` / `uninstall.sh` — construye el watcher, crea la config inicial
-  y unidades systemd de usuario. Requiere que `aw-server-rust` ya esté
-  instalado (si falta, falla indicando cómo instalarlo).
+## Requirements
 
-## Requisitos
+- Omarchy (Hyprland)
+- Rust (`cargo`) to build the watcher
+- ActivityWatch installed and running — download it from
+  <https://activitywatch.net/downloads/>. The Python or Rust server both work:
+  Bitacora looks for `aw-server` or `aw-server-rust`, or you can point to it
+  with `AW_SERVER_BIN=/path/to/aw-server`. Bitacora includes its own window and
+  AFK watcher, so you do not need ActivityWatch's watchers running.
 
-- Omarchy con Hyprland.
-- Rust (`cargo`) para compilar el watcher.
-- `aw-server-rust` para almacenar los datos. Solo hace falta el servidor: no
-  necesitas `aw-qt`, la WebUI ni los watchers de Python (nuestra UI los
-  sustituye). Si ya hay algo respondiendo en `http://127.0.0.1:5600/api/0/info`,
-  el instalador lo reutiliza.
+If no ActivityWatch server binary is found, `install.sh` stops and asks you to
+install ActivityWatch first.
 
-### Instalar `aw-server-rust` antes (obligatorio)
-
-Opción A — compilar solo el servidor, sin WebUI ni `npm` (más rápido):
-
-```bash
-git clone --depth 1 https://github.com/ActivityWatch/aw-server-rust.git
-cd aw-server-rust
- cargo build --release --bin aw-server
- install -Dm755 target/release/aw-server ~/.local/bin/aw-server
-```
-
-El aviso `compiling without webui` es esperado y no afecta: este plugin no usa
-la WebUI de ActivityWatch.
-
-Opción B — paquete AUR (compila también la WebUI, tarda bastante más):
-
-```bash
-yay -S aw-server-rust-git
-```
-
-Si no está en el `PATH`, apunta al binario al ejecutar el instalador:
-
-```bash
-AW_SERVER_BIN="$HOME/.local/bin/aw-server" ./install.sh
-```
-
-Si no lo instalas tú, `install.sh` busca `aw-server` / `aw-server-rust` en el
-`PATH` y en `~/.local/bin`; si no lo encuentra, **falla con un mensaje claro**
-recordando instalar `aw-server-rust` (o pasar `AW_SERVER_BIN=/ruta/a/aw-server`).
-No instala paquetes automáticamente.
-
-## Instalación
+## Install
 
 ```bash
 omarchy plugin add https://github.com/felixzsh/bitacora.git --enable
 ~/.config/omarchy/plugins/felixzsh.bitacora/install.sh
-omarchy bar put felixzsh.bitacora --section right
 ```
 
-Si ya tenías el repo clonado, ejecuta `./install.sh` desde esta carpeta.
-El instalador es idempotente; tras un `git pull`, vuelve a ejecutarlo.
+`install.sh` builds and installs the watcher (`~/.local/bin/bitacora`), creates
+`~/.config/bitacora/config.toml` if missing, and enables systemd user units for
+the watcher and, if no server is already answering on `http://127.0.0.1:5600`,
+for the ActivityWatch server.
 
-Comprueba que todo corre:
+## Use
 
-```bash
-systemctl --user status bitacora-watcher.service
-journalctl --user -u bitacora-watcher.service -f
-curl -s http://127.0.0.1:5600/api/0/buckets/ | jq 'keys'
-```
+- Left click: open or close the panel
+- Right click: toggle icon-only mode
+- Middle click: refresh now
 
-## Uso del widget
+## Configuration
 
-- Clic izquierdo: abre/cierra el panel.
-- Clic derecho: alterna solo icono / icono + tiempo (se recuerda).
-- Clic medio: refresca el reporte ahora.
-- El panel se refresca cada 15 s abierto y cada 60 s cerrado.
-
-El panel muestra: tiempo enfocado de hoy, ventana actual, reparto por categoría,
-top 6 apps, línea del día (00–24 h), últimos 7 días con su media, sesión más
-larga, número de cambios de app y hora pico. El tiempo ausente/AFK se descuenta
-del tiempo enfocado.
-
-## Configuración
-
-Archivo: `~/.config/bitacora/config.toml`. Los cambios de categorías se
-aplican al siguiente `report` (sin reiniciar nada); los de `[general]`
-requieren `systemctl --user restart bitacora-watcher.service`.
+Edit `~/.config/bitacora/config.toml`. Category changes apply on the next
+refresh; restart `bitacora-watcher.service` after changing `[general]`.
 
 ```toml
 [general]
 server = "http://127.0.0.1:5600"
-poll_seconds = 1          # consulta al socket de Hyprland
-heartbeat_seconds = 20    # heartbeat a ActivityWatch si nada cambia
-idle_seconds = 180        # umbral AFK (0 desactiva)
+poll_seconds = 1
+heartbeat_seconds = 20
+idle_seconds = 180
 
 [fallback]
 id = "other"
@@ -117,50 +61,32 @@ label = "Development"
 color = "#7aa2f7"
 match_apps = ["^code$", "^herdr-app$"]
 match_titles = ["(?i)github|gitlab"]
-
-[[category]]
-id = "ignored"
-ignore = true
-match_apps = ["(?i)^(omarchy-.*|hyprlock)$"]
 ```
 
-Reglas de asignación:
+Patterns are Rust regexes (use `(?i)` for case-insensitive matching).
+`match_titles` is checked first, then `match_apps`; the first matching category
+wins, otherwise `fallback`. `ignore = true` excludes a category from totals.
+AFK time is always excluded. A fuller example ships in `config/config.toml`.
 
-1. Primero se evalúan los `match_titles` (título de ventana) en el orden del
-   archivo; gana la primera categoría que coincida. Así una pestaña de GitHub
-   en Firefox cuenta como Development y no como Browsing.
-2. Si ningún título coincide, se evalúan los `match_apps` (clase/app id).
-3. Si nada coincide, se usa `[fallback]`.
-4. `ignore = true` excluye ese tiempo de los totales (el tiempo AFK siempre se
-   excluye).
+## Data
 
-Los patrones son regex de Rust; usa `(?i)` para ignorar mayúsculas.
+ActivityWatch stays in charge of storage. Bitacora writes the standard buckets
+`aw-watcher-window_<host>` and `aw-watcher-afk_<host>`, so ActivityWatch tools
+and queries can read them too.
 
-## Datos
-
-- SQLite de ActivityWatch: `~/.local/share/activitywatch/aw-server-rust/sqlite.db`
-- Buckets: `aw-watcher-window_<hostname>` y `aw-watcher-afk_<hostname>`, los
-  mismos nombres que usa ActivityWatch, así que otras herramientas (WebUI,
-  queries) pueden leerlos sin cambios.
-
-## Desarrollo
+## Update
 
 ```bash
-cd watcher && cargo test && cargo build --release
-node tests/format.test.js
-omarchy plugin validate .
-BITACORA_BIN="$PWD/tests/mock-report.sh" omarchy agent look plugin .
+omarchy plugin update felixzsh.bitacora
+~/.config/omarchy/plugins/felixzsh.bitacora/install.sh
 ```
 
-`tests/mock-report.sh` imprime un reporte de ejemplo para probar la UI sin
-servidor.
-
-## Desinstalación
+## Uninstall
 
 ```bash
-./uninstall.sh          # quita watcher, unidades y binario; conserva config y datos
-./uninstall.sh --purge  # además borra ~/.config/bitacora
+~/.config/omarchy/plugins/felixzsh.bitacora/uninstall.sh
+omarchy plugin remove felixzsh.bitacora
 ```
 
-`aw-server-rust` y la base de datos de ActivityWatch no se eliminan
-automáticamente.
+`uninstall.sh --purge` also removes `~/.config/bitacora`. ActivityWatch and its
+data are left untouched.

@@ -37,10 +37,10 @@ if [[ -z "$SERVER_BIN" ]]; then
   done
 fi
 if [[ -z "$SERVER_BIN" ]]; then
-  die "falta aw-server-rust. Instálalo primero según el README (Requisitos) o indica su ruta con AW_SERVER_BIN=/ruta/a/aw-server"
+  die "falta un servidor de ActivityWatch (aw-server o aw-server-rust). Instala ActivityWatch desde https://activitywatch.net/downloads/ o indica su ruta con AW_SERVER_BIN=/ruta/al/binario"
 fi
 if [[ ! -x "$SERVER_BIN" ]]; then
-  die "aw-server-rust no es ejecutable o no existe: $SERVER_BIN"
+  die "el servidor de ActivityWatch no es ejecutable o no existe: $SERVER_BIN"
 fi
 
 say "Building bitacora"
@@ -73,7 +73,7 @@ else
   say "Writing $SERVER_UNIT"
   cat > "$UNIT_DIR/$SERVER_UNIT" <<EOF
 [Unit]
-Description=ActivityWatch server (aw-server-rust) for Bitacora
+Description=ActivityWatch server for Bitacora
 After=network.target
 
 [Service]
