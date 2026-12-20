@@ -208,10 +208,25 @@ def make_selection(start_ms, end_ms, now_ms, view, anchor, bars):
         start_dt = None
 
     total = None
+    peak_hour = None
+    key = f"{view}:{start_ms}:{end_ms}:{anchor.isoformat()}"
     if start_dt is not None:
         if view == "day":
-            if start_dt.date() == anchor and 0 <= start_dt.hour < len(bars):
-                total = float(bars[start_dt.hour]["seconds"])
+            if start_dt.date() == anchor:
+                whole_day = (
+                    end_ms - start_ms >= 20 * 3_600_000 and start_dt.hour == 0
+                )
+                if whole_day:
+                    total = sum(float(b["seconds"]) for b in bars)
+                    if total > 0 and bars:
+                        best = max(
+                            range(len(bars)), key=lambda i: bars[i]["seconds"]
+                        )
+                        if bars[best]["seconds"] > 0:
+                            peak_hour = best
+                elif 0 <= start_dt.hour < len(bars):
+                    total = float(bars[start_dt.hour]["seconds"])
+                    peak_hour = start_dt.hour
         else:
             day_iso = start_dt.date().isoformat()
             for bar in bars:
@@ -224,7 +239,6 @@ def make_selection(start_ms, end_ms, now_ms, view, anchor, bars):
     if total <= 0:
         return empty_selection(start_ms, end_ms)
 
-    key = f"{view}:{start_ms}:{end_ms}:{anchor.isoformat()}"
     count = 1 + hrand(key, "count") % 5
     picked = sorted(APPS, key=lambda a: hrand(key, "pick:" + a[0]))[:count]
     weights = []
@@ -275,10 +289,11 @@ def make_selection(start_ms, end_ms, now_ms, view, anchor, bars):
     )
     switches = hrand(key, "switches") % (3 * max(1, len(apps)) + 1)
     afk = round(min(total, total * ((hrand(key, "afk") % 8) / 100.0)), 2)
-    if view == "day" and start_dt is not None:
-        peak_hour = start_dt.hour
-    else:
-        peak_hour = 8 + hrand(key, "peak") % 10
+    if peak_hour is None:
+        if view == "day" and start_dt is not None:
+            peak_hour = start_dt.hour
+        else:
+            peak_hour = 8 + hrand(key, "peak") % 10
     return {
         "start_ms": start_ms,
         "end_ms": end_ms,

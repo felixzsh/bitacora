@@ -118,8 +118,19 @@ Item {
             base.setDate(base.getDate() + delta)
         }
         root.anchor = root.dateKey(base)
-        root.selectionStartMs = -1
-        root.selectionEndMs = -1
+        if (root.view === "day") {
+            // Moving day by day in Day view also selects that whole day, so
+            // everything below follows the day being viewed.
+            var startDay = new Date(base.getFullYear(), base.getMonth(),
+                base.getDate(), 0, 0, 0, 0)
+            var endDay = new Date(base.getFullYear(), base.getMonth(),
+                base.getDate() + 1, 0, 0, 0, 0)
+            root.selectionStartMs = startDay.getTime()
+            root.selectionEndMs = endDay.getTime()
+        } else {
+            root.selectionStartMs = -1
+            root.selectionEndMs = -1
+        }
         root.refresh()
     }
 
