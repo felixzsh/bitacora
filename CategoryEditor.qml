@@ -291,6 +291,23 @@ Item {
         }
     }
 
+    function focusNameField() {
+        if (editor.view === "edit" && nameField) {
+            nameField.inputItem.forceActiveFocus()
+            nameField.inputItem.selectAll()
+        }
+    }
+
+    function focusNewSetField() {
+        if (editor.addingSet && newSetField)
+            newSetField.inputItem.forceActiveFocus()
+    }
+
+    function focusImportArea() {
+        if (editor.view === "import" && importArea)
+            importArea.forceActiveFocus()
+    }
+
     function parentLabel() {
         if (!editor.form || !editor.form.parent
                 || editor.form.parent.length === 0)
@@ -366,6 +383,7 @@ Item {
         editor.view = "edit"
         editor.revalidateForm()
         editor.scrollTop()
+        Qt.callLater(editor.focusNameField)
     }
 
     function openEdit(row) {
@@ -383,6 +401,7 @@ Item {
         editor.view = "edit"
         editor.revalidateForm()
         editor.scrollTop()
+        Qt.callLater(editor.focusNameField)
     }
 
     function applyForm() {
@@ -591,6 +610,7 @@ Item {
         editor.view = "import"
         importArea.text = ""
         editor.scrollTop()
+        Qt.callLater(editor.focusImportArea)
     }
 
     function updateImportPreview() {
@@ -1231,6 +1251,7 @@ Item {
                                             editor.newSetName = ""
                                             editor.newSetError = ""
                                             editor.confirmDeleteSet = false
+                                            Qt.callLater(editor.focusNewSetField)
                                         }
                                     }
                                 }
@@ -1253,6 +1274,7 @@ Item {
                                     width: parent.width
                                     spacing: Style.space(5)
                                     StyledField {
+                                        id: newSetField
                                         Layout.fillWidth: true
                                         placeholder: editor.strings.t(
                                             "editor.setNamePlaceholder")
@@ -1594,12 +1616,14 @@ Item {
                                 text: editor.strings.t("editor.name")
                             }
                             StyledField {
+                                id: nameField
                                 width: parent.width
                                 text: editor.form ? editor.form.name : ""
                                 placeholder: editor.strings.t("editor.namePlaceholder")
                                 onEdited: function (v) {
                                     editor.setForm("name", v)
                                 }
+                                onAccepted: editor.applyForm()
                             }
                         }
 

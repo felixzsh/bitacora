@@ -18,6 +18,44 @@ BarWidget {
     readonly property string glyph: "󰔟"
     readonly property bool iconOnly: root.settingBool("iconOnly", false)
 
+    // KeyboardPanel normally aligns by the bar slot (right slot = flush right).
+    // Forward the bar API but report no section alignment so the card stays
+    // centered under the widget, as the regular PopupCard did.
+    property QtObject panelBar: QtObject {
+        readonly property var source: root.bar
+        readonly property var activePopout: source ? source.activePopout : null
+        readonly property int barSize: source ? source.barSize : 0
+        readonly property var clickTargets: source ? source.clickTargets : null
+        readonly property var layoutConfig: source ? source.layoutConfig : null
+        readonly property string position: source
+            ? String(source.position || "top") : "top"
+        function barSizeFor(name) {
+            return source && typeof source.barSizeFor === "function"
+                ? source.barSizeFor(name) : barSize
+        }
+        function notePopoutCard(card) {
+            if (source && typeof source.notePopoutCard === "function")
+                source.notePopoutCard(card)
+        }
+        function popoutAlignOf(owner) { return "" }
+        function popoutCardFor(owner) {
+            return source && typeof source.popoutCardFor === "function"
+                ? source.popoutCardFor(owner) : null
+        }
+        function releasePopout(owner) {
+            if (source && typeof source.releasePopout === "function")
+                source.releasePopout(owner)
+        }
+        function requestPopout(owner) {
+            if (source && typeof source.requestPopout === "function")
+                source.requestPopout(owner)
+        }
+        function targetBelongsToWindow(target, window) {
+            return source && typeof source.targetBelongsToWindow === "function"
+                ? source.targetBelongsToWindow(target, window) : true
+        }
+    }
+
     property bool popupOpen: false
     property bool editorOpen: false
     readonly property bool opened: popupOpen
@@ -608,12 +646,13 @@ BarWidget {
         }
     }
 
-    PopupCard {
+    KeyboardPanel {
         id: popup
         anchorItem: root
-        bar: root.bar
+        bar: root.panelBar
         owner: root
         open: root.popupOpen
+        focusTarget: root.editorOpen ? categoryEditor : null
         contentWidth: popup.fittedContentWidth(Style.space(420))
         contentHeight: popup.fittedContentHeight(root.editorOpen
             ? categoryEditor.implicitHeight : content.implicitHeight)
@@ -1002,6 +1041,12 @@ BarWidget {
                                 onClicked: {
                                     root.editorOpen = true
                                     categoryEditor.activate()
+                                    Qt.callLater(function () {
+                                        if (categoryEditor)
+                                            categoryEditor.forceActiveFocus()
+                                        if (typeof popup.beginFocusPrime === "function")
+                                            popup.beginFocusPrime()
+                                    })
                                 }
                             }
                         }
