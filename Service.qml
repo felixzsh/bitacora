@@ -48,7 +48,12 @@ Item {
         root.loading = true
         root.stdoutText = ""
         root.stderrText = ""
-        proc.command = [root.binPath, "report", "--config", root.configPath]
+        // Go through /bin/sh so a missing binary exits with a normal error
+        // instead of leaving QML's Process stuck in loading.
+        proc.command = [
+            "/bin/sh", "-c", "exec \"$1\" report --config \"$2\"",
+            "bitacora", root.binPath, root.configPath
+        ]
         proc.running = true
     }
 
