@@ -9,6 +9,7 @@ BIN_DIR="${XDG_BIN_HOME:-$HOME/.local/bin}"
 BIN="$BIN_DIR/bitacora"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/bitacora"
 CONFIG_FILE="$CONFIG_DIR/config.toml"
+CATEGORIES_FILE="$CONFIG_DIR/categories.json"
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 SERVER_UNIT="bitacora-server.service"
 WATCHER_UNIT="bitacora-watcher.service"
@@ -54,6 +55,12 @@ if [[ ! -f "$CONFIG_FILE" ]]; then
   say "Wrote default config to $CONFIG_FILE"
 else
   say "Keeping existing config at $CONFIG_FILE"
+fi
+if [[ ! -f "$CATEGORIES_FILE" ]]; then
+  install -m 644 "$PLUGIN_DIR/config/categories.json" "$CATEGORIES_FILE"
+  say "Wrote default categories to $CATEGORIES_FILE"
+else
+  say "Keeping existing categories at $CATEGORIES_FILE"
 fi
 
 # --- systemd user units ----------------------------------------------------
@@ -116,8 +123,9 @@ fi
 systemctl --user enable --now "$WATCHER_UNIT"
 
 say "Installed"
-echo "  binary : $BIN"
-echo "  config : $CONFIG_FILE"
+echo "  binary     : $BIN"
+echo "  config     : $CONFIG_FILE"
+echo "  categories : $CATEGORIES_FILE"
 echo "  logs   : journalctl --user -u $WATCHER_UNIT -f"
 echo "  status : systemctl --user status $WATCHER_UNIT"
 if [[ -n "$SERVER_BIN" ]]; then

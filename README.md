@@ -28,9 +28,9 @@ omarchy plugin add https://github.com/felixzsh/bitacora.git --enable
 ```
 
 `install.sh` builds and installs the watcher (`~/.local/bin/bitacora`), creates
-`~/.config/bitacora/config.toml` if missing, and enables systemd user units for
-the watcher and, if no server is already answering on `http://127.0.0.1:5600`,
-for the ActivityWatch server.
+`~/.config/bitacora/config.toml` and `categories.json` if missing, and enables
+systemd user units for the watcher and, if no server is already answering on
+`http://127.0.0.1:5600`, for the ActivityWatch server.
 
 ## Use
 
@@ -43,8 +43,8 @@ for the ActivityWatch server.
 
 ## Configuration
 
-Edit `~/.config/bitacora/config.toml`. Category changes apply on the next
-refresh; restart `bitacora-watcher.service` after changing `[general]`.
+`~/.config/bitacora/config.toml` holds general settings; restart
+`bitacora-watcher.service` after changing `[general]`:
 
 ```toml
 [general]
@@ -52,24 +52,56 @@ server = "http://127.0.0.1:5600"
 poll_seconds = 1
 heartbeat_seconds = 20
 idle_seconds = 180
-
-[fallback]
-id = "uncategorized"
-label = "Uncategorized"
-color = "#8a8a8a"
-
-[[category]]
-id = "development"
-label = "Development"
-color = "#7aa2f7"
-match_apps = ["^code$", "^herdr-app$"]
-match_titles = ["(?i)github|gitlab"]
 ```
 
-Patterns are Rust regexes (use `(?i)` for case-insensitive matching).
-`match_titles` is checked first, then `match_apps`; the first matching category
-wins, otherwise `fallback`. `ignore = true` excludes a category from totals.
-AFK time is always excluded. A fuller example ships in `config/config.toml`.
+Categories live in a separate file next to it: `~/.config/bitacora/categories.json`.
+It uses ActivityWatch's official category export format (the same shape you
+can import or export from ActivityWatch's categorization settings), so it is
+ready for a future sync even though Bitacora does not sync it yet. Category
+changes apply on the next refresh.
+
+```json
+{
+  "id": "bitacora",
+  "categories": [
+    {
+      "name": ["Development"],
+      "rule": {
+        "type": "regex",
+        "regex": "^(code|zed|neovim)$|github|gitlab",
+        "ignore_case": true,
+        "priority": 50,
+        "select_keys": ["app", "title"]
+      },
+      "data": { "color": "#7aa2f7" }
+    },
+    {
+      "name": ["Uncategorized"],
+      "rule": { "type": "none" },
+      "data": { "color": "#8a8a8a" }
+    }
+  ]
+}
+```
+
+- `name` is the category path; Bitacora uses the joined path (e.g. `Work>Programming`)
+  as the category name.
+- `rule.type` is `regex` or `none`. Patterns use Rust regex syntax;
+  `ignore_case` makes matching case-insensitive.
+- `select_keys` controls which event fields are tested: `app` (window
+  class) and/or `title` (window title). Omit it to test both.
+- If several categories match, the highest explicit integer `priority`
+  (or `weight`) wins, otherwise the deepest `name` path; ties keep file order.
+- `data.color` sets the ring slice color. Bitacora also supports an optional
+  `data.ignore: true` extension to exclude a category's time from totals
+  (ActivityWatch ignores unknown fields); AFK time is always excluded.
+- The category named `Uncategorized` (normally with `rule.type = "none"`) is the
+  fallback for unmatched windows; if absent, a built-in one is used. A fuller
+  example ships in `config/categories.json`.
+
+This file has the same shape as ActivityWatch's category export
+(`{ "id", "categories" }`), so you can import it in ActivityWatch's settings
+today or sync it later; Bitacora does not read ActivityWatch's own copy yet.
 
 ## Data
 

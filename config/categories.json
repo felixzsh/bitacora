@@ -1,0 +1,80 @@
+{
+  "id": "bitacora",
+  "categories": [
+    {
+      "name": ["Development"],
+      "rule": {
+        "type": "regex",
+        "regex": "^(code|code-oss|codium|zed|neovim|nvim|helix|emacs|jetbrains.*|android-studio|herdr-app|herdr|opencode)$|github|gitlab|stackoverflow|localhost:[0-9]+",
+        "ignore_case": true,
+        "priority": 50,
+        "select_keys": ["app", "title"]
+      },
+      "data": {
+        "color": "#7aa2f7"
+      }
+    },
+    {
+      "name": ["Communication"],
+      "rule": {
+        "type": "regex",
+        "regex": "^(slack|discord|telegram|signal|whatsapp|thunderbird|evolution|ferdium)$|gmail|outlook|proton mail",
+        "ignore_case": true,
+        "priority": 40,
+        "select_keys": ["app", "title"]
+      },
+      "data": {
+        "color": "#9ece6a"
+      }
+    },
+    {
+      "name": ["Media"],
+      "rule": {
+        "type": "regex",
+        "regex": "^(mpv|vlc|spotify|youtube-music|celluloid|haruna)$|youtube|netflix|twitch",
+        "ignore_case": true,
+        "priority": 30,
+        "select_keys": ["app", "title"]
+      },
+      "data": {
+        "color": "#bb9af7"
+      }
+    },
+    {
+      "name": ["Browsing"],
+      "rule": {
+        "type": "regex",
+        "regex": "^(zen|zen-browser|firefox|librewolf|chromium|google-chrome|brave|vivaldi|microsoft-edge)$",
+        "ignore_case": true,
+        "priority": 20,
+        "select_keys": ["app", "title"]
+      },
+      "data": {
+        "color": "#7dcfff"
+      }
+    },
+    {
+      "name": ["Ignored"],
+      "rule": {
+        "type": "regex",
+        "regex": "^(omarchy-.*|hyprlock|screensaver)$",
+        "ignore_case": true,
+        "priority": 10,
+        "select_keys": ["app", "title"]
+      },
+      "data": {
+        "color": "#565f89",
+        "ignore": true
+      }
+    },
+    {
+      "name": ["Uncategorized"],
+      "rule": {
+        "type": "none"
+      },
+      "data": {
+        "color": "#8a8a8a"
+      }
+    }
+  ]
+}

@@ -1,8 +1,11 @@
 # Bitacora configuration
 # Location: ~/.config/bitacora/config.toml
 #
-# `report` picks up changes immediately. Restart the watcher after changing
-# [general] values:
+# Categories live in a separate file next to this one:
+#   ~/.config/bitacora/categories.json
+# It uses ActivityWatch's official category export format.
+#
+# Restart the watcher after changing [general]:
 #   systemctl --user restart bitacora-watcher.service
 
 [general]
@@ -13,48 +16,3 @@ poll_seconds = 1
 heartbeat_seconds = 20
 # Mark as away after this many idle seconds (0 disables idle/AFK tracking).
 idle_seconds = 180
-
-[fallback]
-id = "uncategorized"
-label = "Uncategorized"
-color = "#8a8a8a"
-
-# Categories are matched in two passes:
-#   1. match_titles (window title) — most specific, first matching category wins
-#   2. match_apps (window class / app id) — first matching category wins
-# Patterns are Rust regex syntax; prefix with (?i) for case-insensitive match.
-# `ignore = true` drops matching time from totals (AFK time is always dropped).
-
-[[category]]
-id = "development"
-label = "Development"
-color = "#7aa2f7"
-match_apps = ["(?i)^(code|code-oss|codium|zed|neovim|nvim|helix|emacs|jetbrains.*|android-studio|herdr-app|herdr|opencode)$"]
-match_titles = ["(?i)github|gitlab|stackoverflow|localhost:[0-9]+"]
-
-[[category]]
-id = "browsing"
-label = "Browsing"
-color = "#7dcfff"
-match_apps = ["(?i)^(zen|zen-browser|firefox|librewolf|chromium|google-chrome|brave|vivaldi|microsoft-edge)$"]
-
-[[category]]
-id = "communication"
-label = "Communication"
-color = "#9ece6a"
-match_apps = ["(?i)^(slack|discord|telegram|signal|whatsapp|thunderbird|evolution|ferdium)$"]
-match_titles = ["(?i)gmail|outlook|proton mail"]
-
-[[category]]
-id = "media"
-label = "Media"
-color = "#bb9af7"
-match_apps = ["(?i)^(mpv|vlc|spotify|youtube-music|celluloid|haruna)$"]
-match_titles = ["(?i)youtube|netflix|twitch"]
-
-[[category]]
-id = "ignored"
-label = "Ignored"
-color = "#565f89"
-ignore = true
-match_apps = ["(?i)^(omarchy-.*|hyprlock|screensaver)$"]

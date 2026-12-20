@@ -213,9 +213,12 @@ fn window_data(app: &str, title: &str) -> Map<String, Value> {
     data
 }
 
+fn config_path(opts: &Opts) -> PathBuf {
+    opts.config.clone().unwrap_or_else(default_config_path)
+}
+
 fn load_config(opts: &Opts) -> Result<Config, String> {
-    let path = opts.config.clone().unwrap_or_else(default_config_path);
-    Config::load(&path)
+    Config::load(&config_path(opts))
 }
 
 fn server_for(cfg: &Config, opts: &Opts) -> String {
@@ -262,7 +265,7 @@ fn ensure_wayland_display() {
 }
 
 fn run_watch(opts: &Opts) -> Result<(), String> {
-    let cfg = load_config(opts)?;
+    let cfg = Config::load_general(&config_path(opts))?;
     let server = server_for(&cfg, opts);
     let aw = AwClient::new(&server);
     let host = hostname();

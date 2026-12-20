@@ -1043,33 +1043,40 @@ mod tests {
 [general]
 heartbeat_seconds = 20
 idle_seconds = 180
-
-[fallback]
-id = "uncategorized"
-label = "Uncategorized"
-color = "#8a8a8a"
-
-[[category]]
-id = "dev"
-label = "Development"
-color = "#7aa2f7"
-match_apps = ["^code$"]
-match_titles = ["(?i)github"]
-
-[[category]]
-id = "web"
-label = "Web"
-color = "#7dcfff"
-match_apps = ["^firefox$"]
-
-[[category]]
-id = "ignored"
-label = "Ignored"
-color = "#565f89"
-ignore = true
-match_apps = ["^lock$"]
 "##;
-        Config::from_toml(text, Path::new("test.toml")).unwrap()
+        let categories = r##"
+{
+  "id": "test",
+  "categories": [
+    {
+      "name": ["dev"],
+      "rule": {
+        "type": "regex",
+        "regex": "^(code)$|github",
+        "ignore_case": true,
+        "select_keys": ["app", "title"]
+      },
+      "data": {"color": "#7aa2f7"}
+    },
+    {
+      "name": ["web"],
+      "rule": {"type": "regex", "regex": "^firefox$", "select_keys": ["app"]},
+      "data": {"color": "#7dcfff"}
+    },
+    {
+      "name": ["ignored"],
+      "rule": {"type": "regex", "regex": "^lock$"},
+      "data": {"color": "#565f89", "ignore": true}
+    },
+    {
+      "name": ["Uncategorized"],
+      "rule": {"type": "none"},
+      "data": {"color": "#8a8a8a"}
+    }
+  ]
+}
+"##;
+        Config::from_sources(text, categories, Path::new("test.toml")).unwrap()
     }
 
     fn local_dt(date: NaiveDate, h: u32, m: u32) -> DateTime<Utc> {
