@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Installs Activity Tracker: Rust watcher, aw-server-rust if needed, config and
-# systemd user units. Idempotent; safe to re-run after `git pull`.
+# Installs Activity Tracker: Rust watcher, config and systemd user units.
+# Requires aw-server-rust to be installed already (see README).
+# Idempotent; safe to re-run after `git pull`.
 set -euo pipefail
 
 PLUGIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -20,11 +21,9 @@ command -v cargo >/dev/null 2>&1 \
   || die "cargo is required to build the watcher (install rust first)"
 command -v systemctl >/dev/null 2>&1 || die "systemd is required"
 
-say "Building activity-tracker"
-cargo build --release --manifest-path "$PLUGIN_DIR/watcher/Cargo.toml"
-install -Dm755 "$PLUGIN_DIR/watcher/target/release/activity-tracker" "$BIN"
-
 # --- ActivityWatch server (aw-server-rust) --------------------------------
+# Expected to be installed already (see README, Requisitos). Fail early
+# with a clear message instead of trying to install packages.
 SERVER_BIN="${AW_SERVER_BIN:-}"
 if [[ -z "$SERVER_BIN" ]]; then
   SERVER_BIN="$(command -v aw-server-rust || command -v aw-server || true)"
@@ -38,15 +37,15 @@ if [[ -z "$SERVER_BIN" ]]; then
   done
 fi
 if [[ -z "$SERVER_BIN" ]]; then
-  helper="$(command -v yay || command -v paru || true)"
-  if [[ -n "$helper" ]]; then
-    say "aw-server-rust not found; installing aw-server-rust-git with ${helper##*/}"
-    "$helper" -S --needed aw-server-rust-git
-    SERVER_BIN="$(command -v aw-server-rust || command -v aw-server || true)"
-  fi
+  die "falta aw-server-rust. Instálalo primero según el README (Requisitos) o indica su ruta con AW_SERVER_BIN=/ruta/a/aw-server"
 fi
-[[ -n "$SERVER_BIN" ]] \
-  || die "aw-server-rust not found. Install it (e.g. yay -S aw-server-rust-git) or set AW_SERVER_BIN=/path/to/aw-server"
+if [[ ! -x "$SERVER_BIN" ]]; then
+  die "aw-server-rust no es ejecutable o no existe: $SERVER_BIN"
+fi
+
+say "Building activity-tracker"
+cargo build --release --manifest-path "$PLUGIN_DIR/watcher/Cargo.toml"
+install -Dm755 "$PLUGIN_DIR/watcher/target/release/activity-tracker" "$BIN"
 
 # --- Config ----------------------------------------------------------------
 mkdir -p "$CONFIG_DIR"

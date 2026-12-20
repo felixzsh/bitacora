@@ -18,9 +18,9 @@ insights.
 - `Service.qml` + `BarWidget.qml` — plugin de Omarchy (`service` +
   `bar-widget`): widget de barra y panel con detalle.
 - `config/config.toml` — categorías por regex (app o título) y ajustes.
-- `install.sh` / `uninstall.sh` — construye el watcher, instala `aw-server-rust`
-  si falta (vía AUR helper), crea la config inicial y unidades systemd de
-  usuario.
+- `install.sh` / `uninstall.sh` — construye el watcher, crea la config inicial
+  y unidades systemd de usuario. Requiere que `aw-server-rust` ya esté
+  instalado (si falta, falla indicando cómo instalarlo).
 
 ## Requisitos
 
@@ -31,7 +31,7 @@ insights.
   sustituye). Si ya hay algo respondiendo en `http://127.0.0.1:5600/api/0/info`,
   el instalador lo reutiliza.
 
-### Instalar `aw-server-rust` antes (recomendado)
+### Instalar `aw-server-rust` antes (obligatorio)
 
 Opción A — compilar solo el servidor, sin WebUI ni `npm` (más rápido):
 
@@ -58,8 +58,9 @@ AW_SERVER_BIN="$HOME/.local/bin/aw-server" ./install.sh
 ```
 
 Si no lo instalas tú, `install.sh` busca `aw-server` / `aw-server-rust` en el
-`PATH` y en `~/.local/bin`, y como último recurso intenta instalar
-`aw-server-rust-git` con `yay`/`paru`.
+`PATH` y en `~/.local/bin`; si no lo encuentra, **falla con un mensaje claro**
+recordando instalar `aw-server-rust` (o pasar `AW_SERVER_BIN=/ruta/a/aw-server`).
+No instala paquetes automáticamente.
 
 ## Instalación
 
