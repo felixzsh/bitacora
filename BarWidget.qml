@@ -63,7 +63,11 @@ BarWidget {
     readonly property color dimText: Util.alpha(Commons.Color.popups.text, 0.65)
     readonly property color trackColor: Util.alpha(Commons.Color.popups.text, 0.10)
 
-    readonly property var report: root.service ? root.service.report : null
+    readonly property var report: root.service && root.service.report
+        ? root.service.report : root.previewReport
+    // Optional report for `omarchy agent look plugin` previews when no
+    // service is loaded (the screenshot harness has no service host).
+    property var previewReport: null
     readonly property var today: root.report && root.report.today
         ? root.report.today : null
     readonly property var week: root.report && root.report.week
@@ -84,8 +88,8 @@ BarWidget {
     readonly property real otherSeconds: Format.restAppsSeconds(root.apps, 6)
     readonly property real weekMax: Format.maxSeconds(root.week ? root.week.days : [])
     readonly property bool dataVisible: !!root.report && root.report.available === true
-    readonly property bool setupVisible: !root.service
-        || (!!root.service.error && !root.report)
+    readonly property bool setupVisible: !root.report
+        && (!root.service || !!root.service.error)
     readonly property bool loadingVisible: !!root.service && !root.report
         && !root.service.error
     readonly property bool noDataVisible: !!root.report
@@ -135,16 +139,18 @@ BarWidget {
     }
 
     readonly property string label: {
-        if (!root.service || !root.service.ready)
+        if (!root.report)
             return root.service && root.service.loading ? "…" : "—"
-        return root.fmtDuration(root.service.todaySeconds)
+        return root.fmtDuration(root.todayTotal)
     }
 
     readonly property string tooltipText: {
-        if (!root.service) return strings.t("tooltip.unavailable")
-        if (root.service.error && !root.report) return strings.t("tooltip.error")
-        var total = root.fmtDuration(root.service.todaySeconds)
-        var c = root.service.current
+        if (!root.service && !root.report)
+            return strings.t("tooltip.unavailable")
+        if (root.service && root.service.error && !root.report)
+            return strings.t("tooltip.error")
+        var total = root.fmtDuration(root.todayTotal)
+        var c = root.current
         if (c && c.app) {
             var app = Format.safeText(c.app, 40)
             var label = Format.safeText(c.label || c.category || "", 30)
@@ -162,6 +168,7 @@ BarWidget {
     }
 
     component StatCard: Rectangle {
+        id: card
         property string title: ""
         property string value: ""
         property string caption: ""
@@ -182,7 +189,7 @@ BarWidget {
             Text {
                 width: parent.width
                 textFormat: Text.PlainText
-                text: parent.parent.title
+                text: card.title
                 color: root.dimText
                 font.family: Style.font.family
                 font.pixelSize: Style.font.caption
@@ -191,7 +198,7 @@ BarWidget {
             Text {
                 width: parent.width
                 textFormat: Text.PlainText
-                text: parent.parent.value
+                text: card.value
                 color: root.textColor
                 font.family: Style.font.family
                 font.pixelSize: Style.font.body
@@ -201,7 +208,7 @@ BarWidget {
             Text {
                 width: parent.width
                 textFormat: Text.PlainText
-                text: parent.parent.caption
+                text: card.caption
                 color: root.dimText
                 font.family: Style.font.family
                 font.pixelSize: Style.font.caption
