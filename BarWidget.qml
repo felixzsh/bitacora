@@ -697,14 +697,15 @@ BarWidget {
                         font.pixelSize: Style.font.bodySmall
                     }
                 }
-                RowLayout {
+                Row {
+                    id: weekRow
                     width: parent.width
                     spacing: Style.space(6)
 
                     Repeater {
                         model: root.week ? root.week.days : []
                         Column {
-                            Layout.fillWidth: true
+                            width: (weekRow.width - 6 * weekRow.spacing) / 7
                             spacing: Style.space(3)
 
                             Item {

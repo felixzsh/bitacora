@@ -9,7 +9,7 @@
   "panel.apps": "Top apps",
   "panel.timeline": "Day timeline",
   "panel.week": "Last 7 days",
-  "panel.avg": "avg %1",
+  "panel.avg": "daily avg %1",
   "panel.afkTime": "%1 away",
   "panel.empty": "No activity recorded yet today.",
   "panel.loading": "Loading…",

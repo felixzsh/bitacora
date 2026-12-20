@@ -9,7 +9,7 @@
   "panel.apps": "Apps principales",
   "panel.timeline": "Línea del día",
   "panel.week": "Últimos 7 días",
-  "panel.avg": "media %1",
+  "panel.avg": "media diaria %1",
   "panel.afkTime": "%1 ausente",
   "panel.empty": "Aún no hay actividad registrada hoy.",
   "panel.loading": "Cargando…",
