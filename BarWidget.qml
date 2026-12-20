@@ -114,10 +114,6 @@ BarWidget {
         return Format.duration(sec, root.fmtNum)
     }
 
-    function fmtDate(dateStr) {
-        return Format.dateLabel(dateStr, Qt.locale(I18n.formatLocale))
-    }
-
     function dayShort(dateStr) {
         return Format.dayShort(dateStr, Qt.locale(I18n.formatLocale))
     }
@@ -382,62 +378,6 @@ BarWidget {
             id: content
             width: parent.width
             spacing: Style.space(12)
-
-            // ---- Header ------------------------------------------------
-            RowLayout {
-                width: parent.width
-                spacing: Style.space(10)
-
-                Text {
-                    textFormat: Text.PlainText
-                    text: root.glyph
-                    color: root.textColor
-                    font.family: Style.font.family
-                    font.pixelSize: Style.font.heading
-                }
-                Column {
-                    spacing: 1
-                    Text {
-                        textFormat: Text.PlainText
-                        text: strings.t("panel.title")
-                        color: root.textColor
-                        font.family: Style.font.family
-                        font.pixelSize: Style.font.subtitle
-                        font.bold: true
-                    }
-                    Text {
-                        textFormat: Text.PlainText
-                        text: root.report && root.report.date
-                            ? root.fmtDate(root.report.date)
-                            : strings.t("panel.today")
-                        color: root.dimText
-                        font.family: Style.font.family
-                        font.pixelSize: Style.font.bodySmall
-                    }
-                }
-                Item { Layout.fillWidth: true }
-                Column {
-                    spacing: 0
-                    Layout.alignment: Qt.AlignRight
-                    Text {
-                        textFormat: Text.PlainText
-                        text: root.fmtDuration(root.todayTotal)
-                        horizontalAlignment: Text.AlignRight
-                        color: root.textColor
-                        font.family: Style.font.family
-                        font.pixelSize: Style.font.heading
-                        font.bold: true
-                    }
-                    Text {
-                        textFormat: Text.PlainText
-                        text: strings.t("panel.today")
-                        horizontalAlignment: Text.AlignRight
-                        color: root.dimText
-                        font.family: Style.font.family
-                        font.pixelSize: Style.font.bodySmall
-                    }
-                }
-            }
 
             // ---- Setup / error -----------------------------------------
             Column {

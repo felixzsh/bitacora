@@ -3,8 +3,6 @@
   "tooltip.current": "%1 (%2) · %3 hoy",
   "tooltip.unavailable": "Bitacora",
   "tooltip.error": "Bitacora · falta configurar",
-  "panel.title": "Bitacora",
-  "panel.today": "Hoy",
   "panel.day": "Día",
   "panel.week": "Semana",
   "panel.month": "Mes",
