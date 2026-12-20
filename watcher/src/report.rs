@@ -1,7 +1,9 @@
 use crate::aw::Event;
 use crate::categories::Categories;
 use crate::config::Config;
-use chrono::{DateTime, Datelike, Duration as ChronoDuration, Local, NaiveDate, TimeZone, Timelike, Utc};
+use chrono::{
+    DateTime, Datelike, Duration as ChronoDuration, Local, NaiveDate, TimeZone, Timelike, Utc,
+};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -17,6 +19,16 @@ pub struct CategoryOut {
 #[derive(Debug, Clone, Serialize)]
 pub struct AppOut {
     pub app: String,
+    pub seconds: f64,
+    pub category: String,
+    pub label: String,
+    pub color: String,
+    pub by_category: Vec<CategoryOut>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TitleOut {
+    pub title: String,
     pub seconds: f64,
     pub category: String,
     pub label: String,
@@ -49,6 +61,7 @@ pub struct TodayOut {
     pub afk_seconds: f64,
     pub categories: Vec<CategoryOut>,
     pub apps: Vec<AppOut>,
+    pub titles: Vec<TitleOut>,
     pub segments: Vec<SegmentOut>,
     pub hours: Vec<f64>,
     pub longest_session_seconds: f64,
@@ -104,6 +117,7 @@ pub struct SelectionOut {
     pub afk_seconds: f64,
     pub categories: Vec<CategoryOut>,
     pub apps: Vec<AppOut>,
+    pub titles: Vec<TitleOut>,
     pub longest_session_seconds: f64,
     pub longest_session_app: String,
     pub switches: u32,
@@ -160,6 +174,7 @@ struct Piece {
     start: i64,
     end: i64,
     app: String,
+    title: String,
     cat: usize,
 }
 
@@ -189,8 +204,8 @@ fn period_dates(view: View, anchor: NaiveDate) -> (NaiveDate, NaiveDate) {
     match view {
         View::Day => (anchor, anchor.succ_opt().unwrap_or(anchor)),
         View::Week => {
-            let monday = anchor
-                - ChronoDuration::days(anchor.weekday().num_days_from_monday() as i64);
+            let monday =
+                anchor - ChronoDuration::days(anchor.weekday().num_days_from_monday() as i64);
             (monday, monday + ChronoDuration::days(7))
         }
         View::Month => {
@@ -220,9 +235,7 @@ fn local_hour_ms(date: NaiveDate, hour: u32) -> i64 {
             .from_local_datetime(&naive)
             .earliest()
             .map(|dt| dt.with_timezone(&Utc).timestamp_millis())
-            .unwrap_or_else(|| {
-                local_midnight(date).timestamp_millis() + hour as i64 * 3_600_000
-            }),
+            .unwrap_or_else(|| local_midnight(date).timestamp_millis() + hour as i64 * 3_600_000),
         None => local_midnight(date).timestamp_millis() + hour as i64 * 3_600_000,
     }
 }
@@ -327,10 +340,7 @@ fn afk_status(ev: &Event) -> Option<bool> {
     }
 }
 
-fn category_outputs(
-    cat_ms: &HashMap<usize, i64>,
-    cats: &Categories,
-) -> Vec<CategoryOut> {
+fn category_outputs(cat_ms: &HashMap<usize, i64>, cats: &Categories) -> Vec<CategoryOut> {
     let mut out: Vec<(String, String, String, i64)> = cat_ms
         .iter()
         .filter(|(_, ms)| **ms > 0)
@@ -348,6 +358,77 @@ fn category_outputs(
             seconds: secs(ms),
         })
         .collect()
+}
+
+fn best_category(
+    cats: &HashMap<usize, i64>,
+    categories: &Categories,
+) -> (String, String, String, Vec<CategoryOut>) {
+    let (&best_cat, _) = cats
+        .iter()
+        .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
+        .unwrap_or((&usize::MAX, &0));
+    let (id, label, color, _) = categories.info(best_cat);
+    (
+        id.to_string(),
+        label.to_string(),
+        color.to_string(),
+        category_outputs(cats, categories),
+    )
+}
+
+fn app_outputs(
+    map: HashMap<String, (i64, HashMap<usize, i64>)>,
+    categories: &Categories,
+) -> Vec<AppOut> {
+    let mut out: Vec<AppOut> = map
+        .into_iter()
+        .map(|(app, (ms, cats))| {
+            let (category, label, color, by_category) = best_category(&cats, categories);
+            AppOut {
+                app,
+                seconds: secs(ms),
+                category,
+                label,
+                color,
+                by_category,
+            }
+        })
+        .collect();
+    out.sort_by(|a, b| {
+        b.seconds
+            .partial_cmp(&a.seconds)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.app.cmp(&b.app))
+    });
+    out
+}
+
+fn title_outputs(
+    map: HashMap<String, (i64, HashMap<usize, i64>)>,
+    categories: &Categories,
+) -> Vec<TitleOut> {
+    let mut out: Vec<TitleOut> = map
+        .into_iter()
+        .map(|(title, (ms, cats))| {
+            let (category, label, color, by_category) = best_category(&cats, categories);
+            TitleOut {
+                title,
+                seconds: secs(ms),
+                category,
+                label,
+                color,
+                by_category,
+            }
+        })
+        .collect();
+    out.sort_by(|a, b| {
+        b.seconds
+            .partial_cmp(&a.seconds)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.title.cmp(&b.title))
+    });
+    out
 }
 
 pub fn build_chart(
@@ -413,8 +494,7 @@ pub fn build_chart(
                         };
                         let local = dt.with_timezone(&Local);
                         let hour = local.hour() as usize;
-                        let ms_into_hour = ((local.minute() as i64 * 60
-                            + local.second() as i64)
+                        let ms_into_hour = ((local.minute() as i64 * 60 + local.second() as i64)
                             * 1000
                             + local.timestamp_subsec_millis() as i64)
                             .rem_euclid(3_600_000);
@@ -532,6 +612,7 @@ fn build_selection(
                     start: ps,
                     end: pe,
                     app: app.clone(),
+                    title: title.trim().to_string(),
                     cat,
                 });
             }
@@ -541,6 +622,7 @@ fn build_selection(
 
     let mut today_cat_ms: HashMap<usize, i64> = HashMap::new();
     let mut app_map: HashMap<String, (i64, HashMap<usize, i64>)> = HashMap::new();
+    let mut title_map: HashMap<String, (i64, HashMap<usize, i64>)> = HashMap::new();
     let mut hours = [0.0f64; 24];
     let mut total_ms = 0i64;
     for p in &pieces {
@@ -552,34 +634,18 @@ fn build_selection(
             .or_insert_with(|| (0, HashMap::new()));
         entry.0 += ms;
         *entry.1.entry(p.cat).or_insert(0) += ms;
+        if !p.title.is_empty() {
+            let entry = title_map
+                .entry(p.title.clone())
+                .or_insert_with(|| (0, HashMap::new()));
+            entry.0 += ms;
+            *entry.1.entry(p.cat).or_insert(0) += ms;
+        }
         add_hours(&mut hours, p.start, p.end);
     }
 
-    let mut apps: Vec<AppOut> = app_map
-        .into_iter()
-        .map(|(app, (ms, cats))| {
-            let (&best_cat, _) = cats
-                .iter()
-                .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
-                .unwrap_or((&usize::MAX, &0));
-            let (id, label, color, _) = cfg.categories.info(best_cat);
-            let by_category = category_outputs(&cats, &cfg.categories);
-            AppOut {
-                app,
-                seconds: secs(ms),
-                category: id.to_string(),
-                label: label.to_string(),
-                color: color.to_string(),
-                by_category,
-            }
-        })
-        .collect();
-    apps.sort_by(|a, b| {
-        b.seconds
-            .partial_cmp(&a.seconds)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.app.cmp(&b.app))
-    });
+    let apps = app_outputs(app_map, &cfg.categories);
+    let titles = title_outputs(title_map, &cfg.categories);
 
     let mut longest_ms = 0i64;
     let mut longest_app = String::new();
@@ -630,6 +696,7 @@ fn build_selection(
         afk_seconds: secs(afk_ms),
         categories: category_outputs(&today_cat_ms, &cfg.categories),
         apps,
+        titles,
         longest_session_seconds: secs(longest_ms),
         longest_session_app: longest_app,
         switches,
@@ -670,9 +737,7 @@ pub fn build_report(
         let ev_start = ev.timestamp.timestamp_millis();
         let dur_ms = (ev.duration * 1000.0).round().max(0.0) as i64;
         let ev_end = ev_start.saturating_add(dur_ms);
-        if ev_start <= now_ms + 5_000
-            && latest_afk.map_or(true, |(ls, _, _)| ev_start >= ls)
-        {
+        if ev_start <= now_ms + 5_000 && latest_afk.map_or(true, |(ls, _, _)| ev_start >= ls) {
             latest_afk = Some((ev_start, is_afk, ev_end));
         }
         if !is_afk {
@@ -757,6 +822,7 @@ pub fn build_report(
                 start: ps,
                 end: pe,
                 app: app.clone(),
+                title: title.trim().to_string(),
                 cat,
             });
         }
@@ -802,6 +868,7 @@ pub fn build_report(
                     start: s,
                     end: e,
                     app: piece.app.clone(),
+                    title: piece.title.clone(),
                     cat: piece.cat,
                 });
             }
@@ -812,6 +879,7 @@ pub fn build_report(
     // --- Today stats -----------------------------------------------------
     let mut today_cat_ms: HashMap<usize, i64> = HashMap::new();
     let mut app_map: HashMap<String, (i64, HashMap<usize, i64>)> = HashMap::new();
+    let mut title_map: HashMap<String, (i64, HashMap<usize, i64>)> = HashMap::new();
     let mut hours = [0.0f64; 24];
     let mut total_ms = 0i64;
     for p in &today_pieces {
@@ -823,34 +891,18 @@ pub fn build_report(
             .or_insert_with(|| (0, HashMap::new()));
         entry.0 += ms;
         *entry.1.entry(p.cat).or_insert(0) += ms;
+        if !p.title.is_empty() {
+            let entry = title_map
+                .entry(p.title.clone())
+                .or_insert_with(|| (0, HashMap::new()));
+            entry.0 += ms;
+            *entry.1.entry(p.cat).or_insert(0) += ms;
+        }
         add_hours(&mut hours, p.start, p.end);
     }
 
-    let mut apps: Vec<AppOut> = app_map
-        .into_iter()
-        .map(|(app, (ms, cats))| {
-            let (&best_cat, _) = cats
-                .iter()
-                .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
-                .unwrap_or((&usize::MAX, &0));
-            let (id, label, color, _) = cfg.categories.info(best_cat);
-            let by_category = category_outputs(&cats, &cfg.categories);
-            AppOut {
-                app,
-                seconds: secs(ms),
-                category: id.to_string(),
-                label: label.to_string(),
-                color: color.to_string(),
-                by_category,
-            }
-        })
-        .collect();
-    apps.sort_by(|a, b| {
-        b.seconds
-            .partial_cmp(&a.seconds)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.app.cmp(&b.app))
-    });
+    let apps = app_outputs(app_map, &cfg.categories);
+    let titles = title_outputs(title_map, &cfg.categories);
 
     // Segments for the day timeline.
     let mut segments: Vec<SegmentOut> = Vec::new();
@@ -859,9 +911,7 @@ pub fn build_report(
         let (cat_id, _, _, _) = cfg.categories.info(p.cat);
         match seg_buf {
             Some(ref mut seg)
-                if seg.app == p.app
-                    && seg.category == cat_id
-                    && p.start <= seg.end_ms + 1_500 =>
+                if seg.app == p.app && seg.category == cat_id && p.start <= seg.end_ms + 1_500 =>
             {
                 seg.end_ms = seg.end_ms.max(p.end);
             }
@@ -941,6 +991,7 @@ pub fn build_report(
         afk_seconds: secs(afk_today_ms),
         categories: category_outputs(&today_cat_ms, &cfg.categories),
         apps,
+        titles,
         segments,
         hours: hours.to_vec(),
         longest_session_seconds: secs(longest_ms),
@@ -1134,6 +1185,11 @@ mod tests {
         assert_eq!(report.today.apps[0].app, "code");
         assert_eq!(report.today.apps[0].seconds, 2700.0);
         assert_eq!(report.today.apps[1].category, "dev");
+        assert_eq!(report.today.titles.len(), 2);
+        assert_eq!(report.today.titles[0].title, "main.rs");
+        assert_eq!(report.today.titles[0].seconds, 2700.0);
+        assert_eq!(report.today.titles[1].title, "GitHub");
+        assert_eq!(report.today.titles[1].category, "dev");
         assert_eq!(report.today.switches, 1);
         assert_eq!(report.today.longest_session_seconds, 1800.0);
         assert_eq!(report.today.longest_session_app, "code");
@@ -1315,6 +1371,10 @@ mod tests {
         assert_eq!(sel.apps[0].seconds, 2700.0);
         assert_eq!(sel.apps[0].by_category[0].id, "dev");
         assert_eq!(sel.apps[0].by_category[0].seconds, 2700.0);
+        assert_eq!(sel.titles.len(), 1);
+        assert_eq!(sel.titles[0].title, "main.rs");
+        assert_eq!(sel.titles[0].seconds, 2700.0);
+        assert_eq!(sel.titles[0].by_category[0].seconds, 2700.0);
         assert_eq!(sel.longest_session_seconds, 1800.0);
         assert_eq!(sel.switches, 0);
 

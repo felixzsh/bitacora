@@ -12,6 +12,8 @@
   "chart.noActivity": "Sin actividad",
   "panel.categories": "Por categoría",
   "panel.apps": "Apps principales",
+  "panel.windowTitles": "Títulos de ventana",
+  "panel.untitled": "Sin título",
   "panel.afkTime": "%1 ausente",
   "panel.empty": "Sin actividad registrada.",
   "panel.loading": "Cargando…",

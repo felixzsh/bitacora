@@ -79,14 +79,22 @@ BarWidget {
     property var previewReport: null
     readonly property var today: root.report && root.report.today
         ? root.report.today : null
-    // Set by clicking a sunburst arc; filters Top apps only.
+    // Set by clicking a sunburst arc; filters the ranked list only.
     property string categoryFilter: ""
+    // Ranked-list dimension: "apps" or "titles" (window titles).
+    property string listMode: "apps"
     readonly property var selection: root.service ? root.service.selection : null
     readonly property var stats: root.selection ? root.selection : root.today
     readonly property var categories: root.stats && root.stats.categories
         ? root.stats.categories : []
-    readonly property var apps: root.stats && root.stats.apps
-        ? root.stats.apps : []
+    readonly property var entries: {
+        var stats = root.stats
+        if (!stats)
+            return []
+        if (root.listMode === "titles")
+            return stats.titles || []
+        return stats.apps || []
+    }
     readonly property real todayTotal: root.today
         ? Number(root.today.total_seconds || 0) : 0
     readonly property real statsTotal: root.stats
@@ -150,31 +158,37 @@ BarWidget {
             ? root.categoryFilter : ""
     }
     readonly property var filteredApps: {
-        var list = root.apps || []
+        var list = root.entries || []
         var cat = root.activeCategory
-        if (!cat)
-            return list
-        var meta = root.categoryMeta(cat)
+        var meta = cat ? root.categoryMeta(cat) : null
         var out = []
         for (var i = 0; i < list.length; ++i) {
-            var app = list[i]
-            var secs = 0
-            var by = app.by_category
-            if (by && by.length) {
-                for (var j = 0; j < by.length; ++j) {
-                    if (Sunburst.matchesFilter(by[j].id, cat))
-                        secs += Number(by[j].seconds) || 0
+            var item = list[i] || {}
+            var rawLabel = root.listMode === "titles"
+                ? String(item.title || "") : String(item.app || "")
+            var display = rawLabel.trim().length > 0
+                ? rawLabel : strings.t("panel.untitled")
+            var secs = Number(item.seconds) || 0
+            if (cat) {
+                secs = 0
+                var by = item.by_category
+                if (by && by.length) {
+                    for (var j = 0; j < by.length; ++j) {
+                        if (Sunburst.matchesFilter(by[j].id, cat))
+                            secs += Number(by[j].seconds) || 0
+                    }
+                } else if (Sunburst.matchesFilter(item.category, cat)) {
+                    secs = Number(item.seconds) || 0
                 }
-            } else if (Sunburst.matchesFilter(app.category, cat)) {
-                secs = Number(app.seconds) || 0
             }
             if (secs > 0) {
                 out.push({
-                    app: app.app,
+                    app: display,
                     seconds: secs,
                     category: cat,
-                    label: meta.label,
-                    color: meta.color,
+                    label: meta ? meta.label : String(item.label || ""),
+                    color: cat ? meta.color
+                        : root.colorFor(item.color, Commons.Color.accent),
                     isOther: false
                 })
             }
@@ -942,7 +956,7 @@ BarWidget {
                         id: titlesRow
                         width: parent.width
                         height: Math.max(catTitle.implicitHeight,
-                            appsTitle.implicitHeight,
+                            topModeDropdown.height,
                             catEditorButton.height, Style.space(28))
 
                         SectionTitle {
@@ -987,11 +1001,29 @@ BarWidget {
                                 }
                             }
                         }
-                        SectionTitle {
-                            id: appsTitle
+                        Dropdown {
+                            id: topModeDropdown
                             x: vizRow.width - vizRow.columnWidth
                             anchors.verticalCenter: parent.verticalCenter
-                            text: strings.t("panel.apps")
+                            width: Math.min(vizRow.columnWidth,
+                                Style.space(160))
+                            height: Style.space(24)
+                            rowHeight: Style.space(24)
+                            showLabel: false
+                            label: ""
+                            value: root.listMode
+                            options: [
+                                { value: "apps",
+                                    label: strings.t("panel.apps") },
+                                { value: "titles",
+                                    label: strings.t("panel.windowTitles") }
+                            ]
+                            foreground: root.textColor
+                            background: Commons.Color.popups.background
+                            fontFamily: Style.font.family
+                            onChanged: function(value) {
+                                root.listMode = value
+                            }
                         }
                         PanelToolTip {
                             visible: catEditorMouse.containsMouse

@@ -13,15 +13,23 @@ from pathlib import Path
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "report.json"
 
 APPS = [
-    ("herdr-app", "AI>Coding Agents", "AI>Coding Agents", "#bb9af7"),
-    ("code", "Development>Code", "Development>Code", "#7aa2f7"),
-    ("obsidian", "Knowledge>Notes & Docs", "Knowledge>Notes & Docs", "#e0af68"),
-    ("foot", "Development>Terminals", "Development>Terminals", "#7aa2f7"),
-    ("zen-browser", "Browsing>General Web", "Browsing>General Web", "#7dcfff"),
-    ("slack", "Communication>Messaging", "Communication>Messaging", "#73daca"),
-    ("telegram", "Communication>Messaging", "Communication>Messaging", "#73daca"),
-    ("spotify", "Media>Music", "Media>Music", "#f7768e"),
-    ("mpv", "Media>Video & Anime", "Media>Video & Anime", "#f7768e"),
+    ("herdr-app", "AI>Coding Agents", "AI>Coding Agents", "#bb9af7",
+     "herdr — bitacora"),
+    ("code", "Development>Code", "Development>Code", "#7aa2f7",
+     "main.py - aw-nextblock - Visual Studio Code"),
+    ("obsidian", "Knowledge>Notes & Docs", "Knowledge>Notes & Docs", "#e0af68",
+     "Notas - Obsidian"),
+    ("foot", "Development>Terminals", "Development>Terminals", "#7aa2f7",
+     "felix@omarchy-pad: ~/Work"),
+    ("zen-browser", "Browsing>General Web", "Browsing>General Web", "#7dcfff",
+     "basecamp/omarchy - GitHub - Vivaldi"),
+    ("slack", "Communication>Messaging", "Communication>Messaging", "#73daca",
+     "Discord | General | Testing"),
+    ("telegram", "Communication>Messaging", "Communication>Messaging", "#73daca",
+     "Discord | General | Testing"),
+    ("spotify", "Media>Music", "Media>Music", "#f7768e", "YouTube Music"),
+    ("mpv", "Media>Video & Anime", "Media>Video & Anime", "#f7768e",
+     "Pluribus_1x5.mp4 - mpv"),
 ]
 CATEGORY_META = {
     "AI>Coding Agents": ("AI>Coding Agents", "#bb9af7"),
@@ -254,26 +262,43 @@ def make_selection(start_ms, end_ms, now_ms, view, anchor, bars):
     app_seconds = split_minutes(total, weights)
 
     apps = []
-    for (app, cid, label, color), seconds in zip(picked, app_seconds):
-        if seconds > 0:
-            apps.append(
-                {
-                    "app": app,
-                    "seconds": round(seconds, 2),
-                    "category": cid,
-                    "label": label,
-                    "color": color,
-                    "by_category": [
-                        {
-                            "id": cid,
-                            "label": label,
-                            "color": color,
-                            "seconds": round(seconds, 2),
-                        }
-                    ],
-                }
-            )
+    title_acc = {}
+    for (app, cid, label, color, title), seconds in zip(picked, app_seconds):
+        if seconds <= 0:
+            continue
+        rounded = round(seconds, 2)
+        by_cat = [{"id": cid, "label": label, "color": color,
+                   "seconds": rounded}]
+        apps.append(
+            {
+                "app": app,
+                "seconds": rounded,
+                "category": cid,
+                "label": label,
+                "color": color,
+                "by_category": by_cat,
+            }
+        )
+        acc = title_acc.setdefault(
+            title,
+            {"seconds": 0.0, "category": cid, "label": label,
+             "color": color, "by_category": []},
+        )
+        acc["seconds"] = round(acc["seconds"] + rounded, 2)
+        existing = None
+        for entry in acc["by_category"]:
+            if entry["id"] == cid:
+                existing = entry
+                break
+        if existing:
+            existing["seconds"] = round(existing["seconds"] + rounded, 2)
+        else:
+            acc["by_category"].append(by_cat[0])
     apps.sort(key=lambda a: -a["seconds"])
+    titles = [
+        {"title": title, **acc} for title, acc in title_acc.items()
+    ]
+    titles.sort(key=lambda t: -t["seconds"])
 
     cat_seconds = {}
     for app in apps:
@@ -305,6 +330,7 @@ def make_selection(start_ms, end_ms, now_ms, view, anchor, bars):
         "afk_seconds": afk,
         "categories": categories,
         "apps": apps,
+        "titles": titles,
         "longest_session_seconds": longest,
         "longest_session_app": apps[0]["app"] if apps else "",
         "switches": switches,
@@ -362,16 +388,17 @@ def main(argv):
         "bars": bars,
     }
     fixture["chart"] = chart
-    for app in fixture.get("today", {}).get("apps", []):
-        if "by_category" not in app:
-            app["by_category"] = [
-                {
-                    "id": app.get("category", ""),
-                    "label": app.get("label", ""),
-                    "color": app.get("color", ""),
-                    "seconds": app.get("seconds", 0.0),
-                }
-            ]
+    for key in ("apps", "titles"):
+        for item in fixture.get("today", {}).get(key, []):
+            if "by_category" not in item:
+                item["by_category"] = [
+                    {
+                        "id": item.get("category", ""),
+                        "label": item.get("label", ""),
+                        "color": item.get("color", ""),
+                        "seconds": item.get("seconds", 0.0),
+                    }
+                ]
     if select_start is not None and select_end is not None:
         fixture["selection"] = make_selection(
             select_start, select_end, int(fixture["now_ms"]), view, anchor, bars

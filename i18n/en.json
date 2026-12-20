@@ -12,6 +12,8 @@
   "chart.noActivity": "No activity",
   "panel.categories": "By category",
   "panel.apps": "Top apps",
+  "panel.windowTitles": "Window titles",
+  "panel.untitled": "Untitled",
   "panel.afkTime": "%1 away",
   "panel.empty": "No activity recorded.",
   "panel.loading": "Loading…",

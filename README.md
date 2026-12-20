@@ -41,7 +41,8 @@ for the ActivityWatch server.
   it again to clear the filter. The sunburst shows parent categories in its
   inner ring and children in the outer ring; click a parent to filter Top apps
   to all its children, or click a child to filter that child (click again to
-  clear)
+  clear). Use the **Top apps** dropdown to switch the ranked list to **Window
+  titles** (and back).
 - Gear button (top-right of **By category**): switches the whole panel to a
   visual category editor for ActivityWatch's real categories. It supports
   multiple category sets, parent + child categories (two levels), regex rules

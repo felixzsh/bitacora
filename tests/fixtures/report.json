@@ -40,6 +40,15 @@
       { "app": "telegram", "seconds": 900.0, "category": "Communication>Messaging", "label": "Communication>Messaging", "color": "#73daca" },
       { "app": "obsidian", "seconds": 600.0, "category": "Knowledge>Notes & Docs", "label": "Knowledge>Notes & Docs", "color": "#e0af68" }
     ],
+    "titles": [
+      { "title": "herdr — bitacora", "seconds": 6000.0, "category": "AI>Coding Agents", "label": "AI>Coding Agents", "color": "#bb9af7" },
+      { "title": "main.py - aw-nextblock - Visual Studio Code", "seconds": 3000.0, "category": "Development>Code", "label": "Development>Code", "color": "#7aa2f7" },
+      { "title": "Discord | General | Testing", "seconds": 2700.0, "category": "Communication>Messaging", "label": "Communication>Messaging", "color": "#73daca" },
+      { "title": "basecamp/omarchy - GitHub - Vivaldi", "seconds": 1800.0, "category": "Browsing>General Web", "label": "Browsing>General Web", "color": "#7dcfff" },
+      { "title": "felix@omarchy-pad: ~/Work", "seconds": 1200.0, "category": "Development>Terminals", "label": "Development>Terminals", "color": "#7aa2f7" },
+      { "title": "YouTube Music", "seconds": 1200.0, "category": "Media>Music", "label": "Media>Music", "color": "#f7768e" },
+      { "title": "Notas - Obsidian", "seconds": 600.0, "category": "Knowledge>Notes & Docs", "label": "Knowledge>Notes & Docs", "color": "#e0af68" }
+    ],
     "segments": [
       { "start_ms": 1797777000000, "end_ms": 1797779700000, "app": "herdr-app", "category": "development" },
       { "start_ms": 1797779700000, "end_ms": 1797781500000, "app": "code", "category": "development" },
