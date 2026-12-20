@@ -1030,13 +1030,6 @@ BarWidget {
                                     font.pixelSize: Style.font.body
                                     font.bold: true
                                 }
-                                Text {
-                                    textFormat: Text.PlainText
-                                    text: strings.t("panel.focused")
-                                    color: root.dimText
-                                    font.family: Style.font.family
-                                    font.pixelSize: Style.font.caption
-                                }
                             }
 
                             MouseArea {
