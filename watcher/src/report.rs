@@ -316,18 +316,6 @@ pub fn build_report(
     }
 
     // --- Current window state ------------------------------------------
-    let mut latest_window: Option<(i64, i64, String, String)> = None;
-    for (s, e, app, title) in &windows {
-        // Clipped windows lose the original start; use the end time to pick
-        // the most recent event and approximate its start from raw events.
-        let _ = s;
-        if latest_window
-            .as_ref()
-            .map_or(true, |(_, le, _, _)| *e >= *le)
-        {
-            latest_window = Some((*s, *e, app.clone(), title.clone()));
-        }
-    }
     // Prefer the raw, unclipped start of the latest window event as `since`.
     let mut latest_raw: Option<(i64, i64, String, String)> = None;
     for ev in window_events {
