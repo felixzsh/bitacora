@@ -335,6 +335,7 @@ impl Config {
         Ok(cfg)
     }
 
+    #[cfg(test)]
     pub fn from_sources(
         toml_text: &str,
         categories_text: &str,
