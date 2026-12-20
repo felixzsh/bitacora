@@ -1,0 +1,27 @@
+[package]
+name = "activity-tracker"
+version = "0.1.0"
+edition = "2021"
+description = "Low-overhead ActivityWatch watcher and reporter for Hyprland / Omarchy"
+license = "MIT"
+
+[[bin]]
+name = "activity-tracker"
+path = "src/main.rs"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+libc = "0.2"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
