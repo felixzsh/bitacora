@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import qs.Commons
 import qs.Commons as Commons
@@ -84,6 +85,21 @@ BarWidget {
     readonly property real maxApp: root.apps.length > 0
         ? Number(root.apps[0].seconds || 0) : 0
     readonly property real otherSeconds: Format.restAppsSeconds(root.apps, 6)
+    readonly property var appList: {
+        var out = []
+        var top = root.topApps || []
+        for (var i = 0; i < top.length; ++i)
+            out.push(top[i])
+        if (root.otherSeconds > 0)
+            out.push({
+                app: strings.t("panel.other"),
+                seconds: root.otherSeconds,
+                color: "",
+                isOther: true
+            })
+        return out
+    }
+    readonly property real appRowMax: Math.max(root.maxApp, root.otherSeconds)
     readonly property var chart: root.report && root.report.chart
         ? root.report.chart : null
     readonly property var chartBars: root.chart && root.chart.bars
@@ -791,13 +807,12 @@ BarWidget {
                 }
             }
 
-            // ---- Categories --------------------------------------------
+            // ---- Categories ring + Top apps ---------------------------
             Column {
                 visible: root.dataVisible
                 width: parent.width
                 spacing: Style.space(6)
 
-                SectionTitle { text: strings.t("panel.categories") }
                 Text {
                     visible: root.statsTotal <= 0
                     width: parent.width
@@ -809,279 +824,256 @@ BarWidget {
                 }
 
                 Item {
+                    id: vizRow
                     visible: root.statsTotal > 0
                         && root.categorySlices.length > 0
                     width: parent.width
-                    height: root.ringSize
+                    readonly property real gap: Style.space(12)
+                    readonly property real columnWidth: (width - gap) / 2
+                    height: titlesRow.height + Style.space(6) + root.ringSize
 
                     Item {
-                        id: ringItem
-                        anchors.left: parent.left
-                        anchors.top: parent.top
-                        width: root.ringSize
+                        id: titlesRow
+                        width: parent.width
+                        height: Math.max(catTitle.implicitHeight,
+                            appsTitle.implicitHeight)
+
+                        SectionTitle {
+                            id: catTitle
+                            x: 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: strings.t("panel.categories")
+                        }
+                        SectionTitle {
+                            id: appsTitle
+                            x: vizRow.width - vizRow.columnWidth
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: strings.t("panel.apps")
+                        }
+                    }
+
+                    Item {
+                        id: ringSlot
+                        x: 0
+                        y: titlesRow.height + Style.space(6)
+                        width: vizRow.columnWidth
                         height: root.ringSize
 
-                        Canvas {
-                            id: ringCanvas
-                            anchors.fill: parent
-                            property var slices: root.categorySlices
-                            property int hovered: ringMouse.hoveredIndex
-                            property color track: root.trackColor
-                            onSlicesChanged: requestPaint()
-                            onHoveredChanged: requestPaint()
-                            onTrackChanged: requestPaint()
-                            onWidthChanged: requestPaint()
-                            onPaint: {
-                                var ctx = getContext("2d")
-                                ctx.clearRect(0, 0, width, height)
-                                var cx = width / 2
-                                var cy = height / 2
-                                var ro = Math.min(width, height) / 2 - 1
-                                var ri = ro - root.ringThickness
-                                ctx.beginPath()
-                                ctx.arc(cx, cy, (ro + ri) / 2, 0, Math.PI * 2)
-                                ctx.lineWidth = root.ringThickness
-                                ctx.strokeStyle = track
-                                ctx.stroke()
-                                var list = slices || []
-                                var gap = list.length > 1 ? 0.03 : 0
-                                for (var i = 0; i < list.length; ++i) {
-                                    var s = list[i]
-                                    var a0 = s.startFrac * Math.PI * 2
-                                        - Math.PI / 2 + gap / 2
-                                    var a1 = s.endFrac * Math.PI * 2
-                                        - Math.PI / 2 - gap / 2
-                                    if (a1 <= a0)
-                                        continue
+                        Item {
+                            id: ringItem
+                            anchors.centerIn: parent
+                            width: root.ringSize
+                            height: root.ringSize
+
+                            Canvas {
+                                id: ringCanvas
+                                anchors.fill: parent
+                                property var slices: root.categorySlices
+                                property int hovered: ringMouse.hoveredIndex
+                                property color track: root.trackColor
+                                onSlicesChanged: requestPaint()
+                                onHoveredChanged: requestPaint()
+                                onTrackChanged: requestPaint()
+                                onWidthChanged: requestPaint()
+                                onPaint: {
+                                    var ctx = getContext("2d")
+                                    ctx.clearRect(0, 0, width, height)
+                                    var cx = width / 2
+                                    var cy = height / 2
+                                    var ro = Math.min(width, height) / 2 - 1
+                                    var ri = ro - root.ringThickness
                                     ctx.beginPath()
-                                    ctx.arc(cx, cy, ro - 1, a0, a1, false)
-                                    ctx.arc(cx, cy, ri + 1, a1, a0, true)
-                                    ctx.closePath()
-                                    ctx.globalAlpha = (hovered < 0
-                                        || hovered === i) ? 1.0 : 0.32
-                                    ctx.fillStyle = s.color
-                                    ctx.fill()
+                                    ctx.arc(cx, cy, (ro + ri) / 2, 0, Math.PI * 2)
+                                    ctx.lineWidth = root.ringThickness
+                                    ctx.strokeStyle = track
+                                    ctx.stroke()
+                                    var list = slices || []
+                                    var gap = list.length > 1 ? 0.03 : 0
+                                    for (var i = 0; i < list.length; ++i) {
+                                        var s = list[i]
+                                        var a0 = s.startFrac * Math.PI * 2
+                                            - Math.PI / 2 + gap / 2
+                                        var a1 = s.endFrac * Math.PI * 2
+                                            - Math.PI / 2 - gap / 2
+                                        if (a1 <= a0)
+                                            continue
+                                        ctx.beginPath()
+                                        ctx.arc(cx, cy, ro - 1, a0, a1, false)
+                                        ctx.arc(cx, cy, ri + 1, a1, a0, true)
+                                        ctx.closePath()
+                                        ctx.globalAlpha = (hovered < 0
+                                            || hovered === i) ? 1.0 : 0.32
+                                        ctx.fillStyle = s.color
+                                        ctx.fill()
+                                    }
+                                    ctx.globalAlpha = 1.0
                                 }
-                                ctx.globalAlpha = 1.0
                             }
-                        }
 
-                        Column {
-                            anchors.centerIn: ringCanvas
-                            spacing: 0
+                            Column {
+                                anchors.centerIn: ringCanvas
+                                spacing: 0
 
-                            Text {
-                                textFormat: Text.PlainText
-                                text: root.fmtDuration(root.statsTotal)
-                                color: root.textColor
-                                font.family: Style.font.family
-                                font.pixelSize: Style.font.body
-                                font.bold: true
-                            }
-                            Text {
-                                textFormat: Text.PlainText
-                                text: strings.t("panel.focused")
-                                color: root.dimText
-                                font.family: Style.font.family
-                                font.pixelSize: Style.font.caption
-                            }
-                        }
-
-                        MouseArea {
-                            id: ringMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            property int hoveredIndex: -1
-
-                            function updateHover(mx, my) {
-                                var list = root.categorySlices
-                                if (!list || list.length === 0) {
-                                    hoveredIndex = -1
-                                    return
+                                Text {
+                                    textFormat: Text.PlainText
+                                    text: root.fmtDuration(root.statsTotal)
+                                    color: root.textColor
+                                    font.family: Style.font.family
+                                    font.pixelSize: Style.font.body
+                                    font.bold: true
                                 }
-                                var cx = width / 2
-                                var cy = height / 2
-                                var dx = mx - cx
-                                var dy = my - cy
-                                var dist = Math.sqrt(dx * dx + dy * dy)
-                                var ro = Math.min(width, height) / 2 - 1
-                                var ri = ro - root.ringThickness
-                                if (dist < ri || dist > ro) {
-                                    hoveredIndex = -1
-                                    return
+                                Text {
+                                    textFormat: Text.PlainText
+                                    text: strings.t("panel.focused")
+                                    color: root.dimText
+                                    font.family: Style.font.family
+                                    font.pixelSize: Style.font.caption
                                 }
-                                var ang = Math.atan2(dy, dx) + Math.PI / 2
-                                if (ang < 0)
-                                    ang += Math.PI * 2
-                                var frac = ang / (Math.PI * 2)
-                                hoveredIndex = -1
-                                for (var i = 0; i < list.length; ++i) {
-                                    if (frac >= list[i].startFrac
-                                            && frac <= list[i].endFrac) {
-                                        hoveredIndex = i
+                            }
+
+                            MouseArea {
+                                id: ringMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                property int hoveredIndex: -1
+
+                                function updateHover(mx, my) {
+                                    var list = root.categorySlices
+                                    if (!list || list.length === 0) {
+                                        hoveredIndex = -1
                                         return
                                     }
+                                    var cx = width / 2
+                                    var cy = height / 2
+                                    var dx = mx - cx
+                                    var dy = my - cy
+                                    var dist = Math.sqrt(dx * dx + dy * dy)
+                                    var ro = Math.min(width, height) / 2 - 1
+                                    var ri = ro - root.ringThickness
+                                    if (dist < ri || dist > ro) {
+                                        hoveredIndex = -1
+                                        return
+                                    }
+                                    var ang = Math.atan2(dy, dx) + Math.PI / 2
+                                    if (ang < 0)
+                                        ang += Math.PI * 2
+                                    var frac = ang / (Math.PI * 2)
+                                    hoveredIndex = -1
+                                    for (var i = 0; i < list.length; ++i) {
+                                        if (frac >= list[i].startFrac
+                                                && frac <= list[i].endFrac) {
+                                            hoveredIndex = i
+                                            return
+                                        }
+                                    }
                                 }
+
+                                onPositionChanged: function (mouse) {
+                                    updateHover(mouse.x, mouse.y)
+                                }
+                                onExited: hoveredIndex = -1
                             }
 
-                            onPositionChanged: function (mouse) {
-                                updateHover(mouse.x, mouse.y)
+                            PanelToolTip {
+                                visible: ringMouse.hoveredIndex >= 0
+                                    && ringMouse.hoveredIndex
+                                        < root.categorySlices.length
+                                delay: 0
+                                fontFamily: Style.font.family
+                                x: Math.max(0, Math.min(ringItem.width - width,
+                                    ringItem.width / 2 - width / 2))
+                                y: -height - Style.space(6)
+                                text: visible
+                                    ? root.ringTooltipText(
+                                        root.categorySlices[ringMouse.hoveredIndex])
+                                    : ""
                             }
-                            onExited: hoveredIndex = -1
-                        }
-
-                        PanelToolTip {
-                            visible: ringMouse.hoveredIndex >= 0
-                                && ringMouse.hoveredIndex
-                                    < root.categorySlices.length
-                            delay: 0
-                            fontFamily: Style.font.family
-                            x: Math.max(0, Math.min(ringItem.width - width,
-                                ringItem.width / 2 - width / 2))
-                            y: -height - Style.space(6)
-                            text: visible
-                                ? root.ringTooltipText(
-                                    root.categorySlices[ringMouse.hoveredIndex])
-                                : ""
                         }
                     }
 
-                    Column {
-                        x: root.ringSize + Style.space(14)
-                        y: Style.space(10)
-                        width: parent.width - root.ringSize - Style.space(14)
-                        spacing: Style.space(7)
+                    ListView {
+                        id: appsList
+                        x: ringSlot.width + vizRow.gap
+                        y: titlesRow.height + Style.space(6)
+                        width: vizRow.columnWidth
+                        height: root.ringSize
+                        clip: true
+                        spacing: Style.space(4)
+                        model: root.appList
+                        boundsBehavior: Flickable.StopAtBounds
 
-                        Repeater {
-                            model: root.categorySlices
-                            Item {
-                                width: parent.width
-                                height: legendText.implicitHeight
-                                opacity: ringMouse.hoveredIndex < 0
-                                    || ringMouse.hoveredIndex === index
-                                    ? 1.0 : 0.42
-
-                                RowLayout {
-                                    anchors.fill: parent
-                                    spacing: Style.space(6)
-
-                                    Rectangle {
-                                        width: Style.space(7)
-                                        height: width
-                                        radius: width / 2
-                                        color: modelData.color
-                                    }
-                                    Text {
-                                        id: legendText
-                                        Layout.fillWidth: true
-                                        textFormat: Text.PlainText
-                                        text: modelData.label
-                                        color: root.textColor
-                                        font.family: Style.font.family
-                                        font.pixelSize: Style.font.bodySmall
-                                        elide: Text.ElideRight
-                                    }
-                                    Text {
-                                        textFormat: Text.PlainText
-                                        text: root.fmtDuration(modelData.seconds)
-                                        color: root.dimText
-                                        font.family: Style.font.family
-                                        font.pixelSize: Style.font.bodySmall
-                                    }
-                                }
+                        ScrollBar.vertical: ScrollBar {
+                            policy: ScrollBar.AsNeeded
+                            width: Style.space(4)
+                            contentItem: Rectangle {
+                                implicitWidth: Style.space(3)
+                                radius: width / 2
+                                color: Util.alpha(Commons.Color.popups.text, 0.35)
                             }
+                            background: Item {}
                         }
-                    }
-                }
-            }
 
-            // ---- Top apps ----------------------------------------------
-            Column {
-                visible: root.dataVisible
-                width: parent.width
-                spacing: Style.space(5)
-
-                SectionTitle { text: strings.t("panel.apps") }
-                Repeater {
-                    model: root.topApps
-                    Item {
-                        width: parent.width
-                        height: appRow.implicitHeight + Style.space(8)
-
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: Style.space(4)
-                            color: root.trackColor
-                        }
-                        Rectangle {
-                            anchors.left: parent.left
-                            anchors.top: parent.top
-                            anchors.bottom: parent.bottom
-                            width: root.maxApp > 0
-                                ? Math.max(
-                                    Style.space(4),
-                                    parent.width
-                                        * (Number(modelData.seconds) || 0)
-                                        / root.maxApp)
-                                : 0
-                            radius: Style.space(4)
-                            color: Util.alpha(
-                                root.colorFor(modelData.color, Commons.Color.accent),
-                                0.24)
-                        }
-                        RowLayout {
-                            id: appRow
-                            anchors.fill: parent
-                            anchors.leftMargin: Style.space(8)
-                            anchors.rightMargin: Style.space(8)
-                            spacing: Style.space(8)
+                        delegate: Item {
+                            width: appsList.width - Style.space(6)
+                            height: Style.space(26)
 
                             Rectangle {
-                                width: Style.space(7)
-                                height: width
-                                radius: width / 2
-                                color: root.colorFor(
-                                    modelData.color, Commons.Color.accent)
+                                anchors.fill: parent
+                                radius: Style.space(4)
+                                color: root.trackColor
                             }
-                            Text {
-                                Layout.fillWidth: true
-                                textFormat: Text.PlainText
-                                text: Format.safeText(modelData.app, 48)
-                                color: root.textColor
-                                font.family: Style.font.family
-                                font.pixelSize: Style.font.body
-                                elide: Text.ElideRight
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                width: root.appRowMax > 0
+                                    ? Math.min(parent.width,
+                                        Math.max(Style.space(4),
+                                            parent.width
+                                                * (Number(modelData.seconds) || 0)
+                                                / root.appRowMax))
+                                    : 0
+                                radius: Style.space(4)
+                                color: Util.alpha(
+                                    modelData.isOther ? root.dimText
+                                        : root.colorFor(modelData.color,
+                                            Commons.Color.accent),
+                                    0.24)
                             }
-                            Text {
-                                textFormat: Text.PlainText
-                                text: root.fmtDuration(modelData.seconds)
-                                color: root.dimText
-                                font.family: Style.font.family
-                                font.pixelSize: Style.font.bodySmall
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: Style.space(7)
+                                anchors.rightMargin: Style.space(7)
+                                spacing: Style.space(6)
+
+                                Rectangle {
+                                    width: Style.space(7)
+                                    height: width
+                                    radius: width / 2
+                                    color: modelData.isOther ? root.dimText
+                                        : root.colorFor(modelData.color,
+                                            Commons.Color.accent)
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    textFormat: Text.PlainText
+                                    text: Format.safeText(modelData.app, 30)
+                                    color: modelData.isOther
+                                        ? root.dimText : root.textColor
+                                    font.family: Style.font.family
+                                    font.pixelSize: Style.font.bodySmall
+                                    font.bold: !modelData.isOther
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    textFormat: Text.PlainText
+                                    text: root.fmtDuration(modelData.seconds)
+                                    color: root.dimText
+                                    font.family: Style.font.family
+                                    font.pixelSize: Style.font.caption
+                                }
                             }
                         }
-                    }
-                }
-                RowLayout {
-                    visible: root.otherSeconds > 0
-                    width: parent.width
-                    spacing: Style.space(8)
-
-                    Item { width: Style.space(7) }
-                    Text {
-                        Layout.fillWidth: true
-                        textFormat: Text.PlainText
-                        text: strings.t("panel.other")
-                        color: root.dimText
-                        font.family: Style.font.family
-                        font.pixelSize: Style.font.bodySmall
-                    }
-                    Text {
-                        textFormat: Text.PlainText
-                        text: root.fmtDuration(root.otherSeconds)
-                        color: root.dimText
-                        font.family: Style.font.family
-                        font.pixelSize: Style.font.bodySmall
                     }
                 }
             }
