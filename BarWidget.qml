@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "js/Format.js" as Format
 
@@ -58,9 +59,9 @@ BarWidget {
         directory: Qt.resolvedUrl("i18n")
     }
 
-    readonly property color textColor: Color.popups.text
-    readonly property color dimText: Util.alpha(Color.popups.text, 0.65)
-    readonly property color trackColor: Util.alpha(Color.popups.text, 0.10)
+    readonly property color textColor: Commons.Color.popups.text
+    readonly property color dimText: Util.alpha(Commons.Color.popups.text, 0.65)
+    readonly property color trackColor: Util.alpha(Commons.Color.popups.text, 0.10)
 
     readonly property var report: root.service ? root.service.report : null
     readonly property var today: root.report && root.report.today
@@ -113,8 +114,9 @@ BarWidget {
     function categoryColor(id) {
         var list = root.categories || []
         for (var i = 0; i < list.length; ++i)
-            if (list[i].id === id) return root.colorFor(list[i].color, Color.accent)
-        return Color.accent
+            if (list[i].id === id)
+                return root.colorFor(list[i].color, Commons.Color.accent)
+        return Commons.Color.accent
     }
 
     function pluginDir() {
@@ -166,7 +168,7 @@ BarWidget {
         Layout.fillWidth: true
         implicitHeight: cardColumn.implicitHeight + Style.space(12)
         radius: Style.space(6)
-        color: Util.alpha(Color.popups.text, 0.05)
+        color: Util.alpha(Commons.Color.popups.text, 0.05)
 
         Column {
             id: cardColumn
@@ -351,7 +353,7 @@ BarWidget {
                     text: root.service
                         ? Format.safeText(root.service.error, 260)
                         : ""
-                    color: Color.urgent
+                    color: Commons.Color.urgent
                     font.family: Style.font.family
                     font.pixelSize: Style.font.caption
                     wrapMode: Text.Wrap
@@ -415,7 +417,7 @@ BarWidget {
                         height: width
                         radius: width / 2
                         color: root.current
-                            ? root.colorFor(root.current.color, Color.accent)
+                            ? root.colorFor(root.current.color, Commons.Color.accent)
                             : root.dimText
                     }
                     Column {
@@ -501,7 +503,7 @@ BarWidget {
                                         * Math.max(0, Number(modelData.seconds) || 0)
                                         / root.todayTotal
                                     : 0
-                                color: root.colorFor(modelData.color, Color.accent)
+                                color: root.colorFor(modelData.color, Commons.Color.accent)
                             }
                         }
                     }
@@ -530,7 +532,8 @@ BarWidget {
                                     width: Style.space(7)
                                     height: width
                                     radius: width / 2
-                                    color: root.colorFor(modelData.color, Color.accent)
+                                    color: root.colorFor(
+                                        modelData.color, Commons.Color.accent)
                                 }
                                 Text {
                                     Layout.fillWidth: true
@@ -586,7 +589,8 @@ BarWidget {
                                 : 0
                             radius: Style.space(4)
                             color: Util.alpha(
-                                root.colorFor(modelData.color, Color.accent), 0.24)
+                                root.colorFor(modelData.color, Commons.Color.accent),
+                                0.24)
                         }
                         RowLayout {
                             id: appRow
@@ -599,7 +603,8 @@ BarWidget {
                                 width: Style.space(7)
                                 height: width
                                 radius: width / 2
-                                color: root.colorFor(modelData.color, Color.accent)
+                                color: root.colorFor(
+                                    modelData.color, Commons.Color.accent)
                             }
                             Text {
                                 Layout.fillWidth: true
@@ -687,10 +692,12 @@ BarWidget {
                         Rectangle {
                             width: 1
                             height: parent.height
-                            color: Util.alpha(Color.popups.text, 0.7)
+                            color: Util.alpha(Commons.Color.popups.text, 0.7)
                             x: timelineTrack.width * Math.max(0, Math.min(1,
-                                (Number(root.report.now_ms)
-                                    - Number(root.report.day_start_ms)) / 86400000))
+                                root.report
+                                    ? (Number(root.report.now_ms)
+                                        - Number(root.report.day_start_ms)) / 86400000
+                                    : 0))
                         }
                     }
                 }
@@ -783,7 +790,8 @@ BarWidget {
                                                 / root.weekMax)
                                         : Style.space(2)
                                     radius: Style.space(2)
-                                    color: root.colorFor(modelData.color, Color.accent)
+                                    color: root.colorFor(
+                                        modelData.color, Commons.Color.accent)
                                     opacity: modelData.is_today
                                         ? 1.0
                                         : (Number(modelData.total_seconds) > 0
