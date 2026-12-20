@@ -139,7 +139,7 @@ BarWidget {
         var locale = Qt.locale(I18n.formatLocale)
         if (root.chartView === "month")
             return Format.monthLabel(c.anchor, locale)
-        return Format.dateLabel(c.anchor, locale)
+        return Format.dateLabel(c.anchor, locale, true)
     }
 
     function showChartBarLabel(bar, index) {

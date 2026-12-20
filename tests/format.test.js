@@ -34,5 +34,7 @@ assert.strictEqual(Format.hourShort(9), "09")
 assert.strictEqual(Format.hourShort(14), "14")
 assert.strictEqual(Format.dayOfMonth("2026-12-05"), 5)
 assert.strictEqual(Format.monthLabel("2026-12-20", "en-US"), "December 2026")
+assert.match(Format.dateLabel("2026-12-20", "en-US", true), /2026/)
+assert.doesNotMatch(Format.dateLabel("2026-12-20", "en-US"), /2026/)
 
 console.log("format.test.js: ok")

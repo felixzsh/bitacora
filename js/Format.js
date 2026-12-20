@@ -91,13 +91,21 @@ function dayShort(dateStr, locale) {
   return String(d.getDay())
 }
 
-function dateLabel(dateStr, locale) {
+function dateLabel(dateStr, locale, withYear) {
   var parts = String(dateStr || "").split("-")
   if (parts.length !== 3) return ""
   var d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]))
   if (isNaN(d.getTime())) return ""
-  if (locale && typeof locale.toString === "function") {
-    try { return d.toLocaleDateString(locale, "ddd, d MMM") } catch (e) {}
+  if (locale && typeof d.toLocaleDateString === "function") {
+    try {
+      if (typeof locale === "string") {
+        var opts = { weekday: "short", day: "numeric", month: "short" }
+        if (withYear) opts.year = "numeric"
+        return d.toLocaleDateString(locale, opts)
+      }
+      return d.toLocaleDateString(locale,
+        withYear ? "ddd, d MMM yyyy" : "ddd, d MMM")
+    } catch (e) {}
   }
   return String(dateStr)
 }
