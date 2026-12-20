@@ -88,6 +88,35 @@ impl AwClient {
             .map_err(|e| format!("invalid events for {bucket}: {e}"))
     }
 
+    pub fn get_settings(&self) -> Result<Value, String> {
+        let res = self
+            .request("GET", "/api/0/settings", None)
+            .map_err(|e| e.to_string())?;
+        if !(200..300).contains(&res.status) {
+            return Err(format!("GET /api/0/settings -> HTTP {}", res.status));
+        }
+        serde_json::from_str(&res.body)
+            .map_err(|e| format!("invalid settings response: {e}"))
+    }
+
+    pub fn post_setting(&self, key: &str, value: &Value) -> Result<(), String> {
+        let path = format!("/api/0/settings/{}", encode(key));
+        let body = serde_json::to_string(value).map_err(|e| e.to_string())?;
+        let res = self
+            .request("POST", &path, Some(&body))
+            .map_err(|e| e.to_string())?;
+        if (200..300).contains(&res.status) {
+            Ok(())
+        } else {
+            let snippet: String = res.body.chars().take(160).collect();
+            Err(format!(
+                "POST settings/{key} -> HTTP {}: {}",
+                res.status,
+                snippet.trim()
+            ))
+        }
+    }
+
     pub fn ensure_bucket(
         &self,
         id: &str,

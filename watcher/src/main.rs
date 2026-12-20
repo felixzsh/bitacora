@@ -33,6 +33,8 @@ fn install_signal_handlers() {
 
 struct Opts {
     command: String,
+    action: Option<String>,
+    data: Option<String>,
     config: Option<PathBuf>,
     server: Option<String>,
     view: Option<String>,
@@ -48,10 +50,12 @@ fn help() -> &'static str {
        bitacora watch  [--config PATH] [--server URL]\n\
        bitacora report [--config PATH] [--server URL]\n\
          [--view day|week|month] [--anchor YYYY-MM-DD]\n\
+       bitacora categories get|save [--config PATH] [--server URL] [--data JSON]\n\
      \n\
      Commands:\n\
-       watch    Track the active Hyprland window and idle state into ActivityWatch\n\
-       report   Print a JSON summary of today and the last 7 days\n\
+       watch        Track the active Hyprland window and idle state into ActivityWatch\n\
+       report       Print a JSON summary of today and the last 7 days\n\
+       categories   Read or save ActivityWatch's own category settings\n\
      \n\
      Options:\n\
        --config PATH   TOML config (default ~/.config/bitacora/config.toml)\n\
@@ -59,11 +63,15 @@ fn help() -> &'static str {
        --view VIEW     Chart range: day (default), week or month\n\
        --anchor DATE   Date YYYY-MM-DD inside the chart range (default today)\n\
        --select-start-ms MS, --select-end-ms MS\n\
-                       Optional selected bar interval (unix milliseconds)\n"
+                       Optional selected bar interval (unix milliseconds)\n\
+       --data JSON     Payload for `categories save` (category_sets,\n\
+                       active_set_ids, classes)\n"
 }
 
 fn parse_args(args: &[String]) -> Result<Opts, String> {
     let mut command = String::new();
+    let mut action = None;
+    let mut data = None;
     let mut config = None;
     let mut server = None;
     let mut view = None;
@@ -74,6 +82,13 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
     while i < args.len() {
         match args[i].as_str() {
             "-h" | "--help" | "help" => return Err("__help__".into()),
+            "--data" => {
+                i += 1;
+                if i >= args.len() {
+                    return Err("--data requires JSON".into());
+                }
+                data = Some(args[i].clone());
+            }
             "--config" => {
                 i += 1;
                 if i >= args.len() {
@@ -124,6 +139,9 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
                         .map_err(|_| "invalid --select-end-ms".to_string())?,
                 );
             }
+            arg if arg.starts_with("--data=") => {
+                data = Some(arg["--data=".len()..].to_string());
+            }
             arg if arg.starts_with("--config=") => {
                 config = Some(PathBuf::from(&arg["--config=".len()..]));
             }
@@ -156,6 +174,8 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
             other => {
                 if command.is_empty() {
                     command = other.to_string();
+                } else if command == "categories" && action.is_none() {
+                    action = Some(other.to_string());
                 } else {
                     return Err(format!("unexpected argument: {other}"));
                 }
@@ -168,6 +188,8 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
     }
     Ok(Opts {
         command,
+        action,
+        data,
         config,
         server,
         view,
@@ -485,11 +507,70 @@ fn run_report(opts: &Opts) -> Result<(), String> {
     Ok(())
 }
 
+fn run_categories(opts: &Opts) -> Result<(), String> {
+    let cfg = Config::load_general(&config_path(opts))?;
+    let server = server_for(&cfg, opts);
+    let aw = AwClient::new(&server);
+    match opts.action.as_deref().unwrap_or("get") {
+        "get" => {
+            let settings = aw.get_settings()?;
+            let json = serde_json::to_string(&settings).map_err(|e| e.to_string())?;
+            println!("{json}");
+            Ok(())
+        }
+        "save" => {
+            let raw = opts
+                .data
+                .as_deref()
+                .ok_or("categories save requires --data JSON")?;
+            let payload: Value = serde_json::from_str(raw)
+                .map_err(|e| format!("invalid --data JSON: {e}"))?;
+            let obj = payload
+                .as_object()
+                .ok_or("categories save --data must be a JSON object")?;
+            if obj.is_empty() {
+                return Err("categories save --data has no settings to write".into());
+            }
+            for (key, value) in obj {
+                match key.as_str() {
+                    "category_sets" | "classes" => {
+                        if !value.is_array() {
+                            return Err(format!("{key} must be a JSON array"));
+                        }
+                    }
+                    "active_set_ids" => {
+                        let ids = value
+                            .as_array()
+                            .ok_or("active_set_ids must be a JSON array")?;
+                        if !ids.iter().all(Value::is_string) {
+                            return Err("active_set_ids must contain strings".into());
+                        }
+                    }
+                    other => return Err(format!("unsupported settings key '{other}'")),
+                }
+            }
+            for key in ["category_sets", "active_set_ids", "classes"] {
+                if let Some(value) = obj.get(key) {
+                    aw.post_setting(key, value)?;
+                }
+            }
+            let settings = aw.get_settings()?;
+            let json = serde_json::to_string(&settings).map_err(|e| e.to_string())?;
+            println!("{json}");
+            Ok(())
+        }
+        other => Err(format!(
+            "unknown categories action '{other}' (use get or save)"
+        )),
+    }
+}
+
 fn run(args: &[String]) -> Result<(), String> {
     let opts = parse_args(args)?;
     match opts.command.as_str() {
         "watch" => run_watch(&opts),
         "report" => run_report(&opts),
+        "categories" => run_categories(&opts),
         "version" | "--version" => {
             println!("bitacora {}", env!("CARGO_PKG_VERSION"));
             Ok(())
