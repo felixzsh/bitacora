@@ -40,6 +40,13 @@ systemd user units for the watcher and, if no server is already answering on
   click a bar to filter categories, apps and insights to that hour/day, click
   it again to clear the filter; click a ring slice to filter Top apps to that
   category (click again to clear)
+- Gear button (top-right of **By category**): switches the whole panel to a
+  visual category editor for ActivityWatch's real categories. It supports
+  multiple category sets, nested categories, regex rules (case sensitivity,
+  app/title fields, priority), colors, productivity scores, restore defaults
+  and JSON import/export. The top-left arrow returns to the main panel. Changes
+  are saved to ActivityWatch's own settings, not to Bitacora's
+  `categories.json`.
 
 ## Configuration
 
@@ -54,11 +61,11 @@ heartbeat_seconds = 20
 idle_seconds = 180
 ```
 
-Categories live in a separate file next to it: `~/.config/bitacora/categories.json`.
-It uses ActivityWatch's official category export format (the same shape you
-can import or export from ActivityWatch's categorization settings), so it is
-ready for a future sync even though Bitacora does not sync it yet. Category
-changes apply on the next refresh.
+Categories for Bitacora's report live in `~/.config/bitacora/categories.json`
+(it uses ActivityWatch's official category export format). They are separate
+from ActivityWatch's own categories, which the panel's gear editor reads and
+writes through the ActivityWatch server. Category changes apply on the next
+refresh.
 
 ```json
 {
