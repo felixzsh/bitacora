@@ -1,5 +1,6 @@
 use crate::aw::Event;
-use crate::config::{Categories, Config};
+use crate::categories::Categories;
+use crate::config::Config;
 use chrono::{DateTime, Datelike, Duration as ChronoDuration, Local, NaiveDate, TimeZone, Timelike, Utc};
 use serde::Serialize;
 use serde_json::Value;
@@ -1036,47 +1037,41 @@ pub fn build_report(
 mod tests {
     use super::*;
     use serde_json::json;
-    use std::path::Path;
 
     fn test_config() -> Config {
-        let text = r##"
-[general]
-heartbeat_seconds = 20
-idle_seconds = 180
-"##;
-        let categories = r##"
-{
-  "id": "test",
-  "categories": [
-    {
-      "name": ["dev"],
-      "rule": {
-        "type": "regex",
-        "regex": "^(code)$|github",
-        "ignore_case": true,
-        "select_keys": ["app", "title"]
-      },
-      "data": {"color": "#7aa2f7"}
-    },
-    {
-      "name": ["web"],
-      "rule": {"type": "regex", "regex": "^firefox$", "select_keys": ["app"]},
-      "data": {"color": "#7dcfff"}
-    },
-    {
-      "name": ["ignored"],
-      "rule": {"type": "regex", "regex": "^lock$"},
-      "data": {"color": "#565f89", "ignore": true}
-    },
-    {
-      "name": ["Uncategorized"],
-      "rule": {"type": "none"},
-      "data": {"color": "#8a8a8a"}
-    }
-  ]
-}
-"##;
-        Config::from_sources(text, categories, Path::new("test.toml")).unwrap()
+        let settings = json!({
+            "classes": [
+                {
+                    "name": ["dev"],
+                    "rule": {
+                        "type": "regex",
+                        "regex": "^(code)$|github",
+                        "ignore_case": true,
+                        "select_keys": ["app", "title"]
+                    },
+                    "data": {"color": "#7aa2f7"}
+                },
+                {
+                    "name": ["web"],
+                    "rule": {"type": "regex", "regex": "^firefox$", "select_keys": ["app"]},
+                    "data": {"color": "#7dcfff"}
+                },
+                {
+                    "name": ["ignored"],
+                    "rule": {"type": "regex", "regex": "^lock$"},
+                    "data": {"color": "#565f89", "ignore": true}
+                },
+                {
+                    "name": ["Uncategorized"],
+                    "rule": {"type": "none"},
+                    "data": {"color": "#8a8a8a"}
+                }
+            ]
+        });
+        Config {
+            categories: Categories::from_settings(&settings).unwrap(),
+            ..Config::default()
+        }
     }
 
     fn local_dt(date: NaiveDate, h: u32, m: u32) -> DateTime<Utc> {

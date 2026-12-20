@@ -79,6 +79,8 @@
   "editor.delete": "Delete category",
   "editor.confirmDelete": "Confirm delete",
   "editor.regexBroad": "This pattern is very broad; it may match almost everything.",
+  "editor.ignoreTotals": "Ignore in Bitacora totals",
+  "editor.ignoreTotalsHint": "Drops matching time from Bitacora's totals (AFK is always excluded).",
   "editor.errNameEmpty": "Name cannot be empty",
   "editor.errNameTaken": "That category already exists",
   "editor.errDescendantTaken": "A child would collide with %1",

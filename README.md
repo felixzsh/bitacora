@@ -28,9 +28,9 @@ omarchy plugin add https://github.com/felixzsh/bitacora.git --enable
 ```
 
 `install.sh` builds and installs the watcher (`~/.local/bin/bitacora`), creates
-`~/.config/bitacora/config.toml` and `categories.json` if missing, and enables
-systemd user units for the watcher and, if no server is already answering on
-`http://127.0.0.1:5600`, for the ActivityWatch server.
+`~/.config/bitacora/config.toml` if missing, and enables systemd user units for
+the watcher and, if no server is already answering on `http://127.0.0.1:5600`,
+for the ActivityWatch server.
 
 ## Use
 
@@ -43,10 +43,10 @@ systemd user units for the watcher and, if no server is already answering on
 - Gear button (top-right of **By category**): switches the whole panel to a
   visual category editor for ActivityWatch's real categories. It supports
   multiple category sets, nested categories, regex rules (case sensitivity,
-  app/title fields, priority), colors, productivity scores, restore defaults
-  and JSON import/export. The top-left arrow returns to the main panel. Changes
-  are saved to ActivityWatch's own settings, not to Bitacora's
-  `categories.json`.
+  app/title fields, priority), colors, productivity scores, ignore in Bitacora
+  totals, restore defaults and JSON import/export. The top-left arrow returns
+  to the main panel. Changes are saved to ActivityWatch and apply to the panel
+  on save.
 
 ## Configuration
 
@@ -61,60 +61,30 @@ heartbeat_seconds = 20
 idle_seconds = 180
 ```
 
-Categories for Bitacora's report live in `~/.config/bitacora/categories.json`
-(it uses ActivityWatch's official category export format). They are separate
-from ActivityWatch's own categories, which the panel's gear editor reads and
-writes through the ActivityWatch server. Category changes apply on the next
-refresh.
+There is no local categories file. Bitacora reads the active categories
+straight from ActivityWatch's server settings (`/api/0/settings`), the same
+data the ActivityWatch WebUI edits. Edit them with the panel's gear editor or
+with ActivityWatch itself:
 
-```json
-{
-  "id": "bitacora",
-  "categories": [
-    {
-      "name": ["Development"],
-      "rule": {
-        "type": "regex",
-        "regex": "^(code|zed|neovim)$|github|gitlab",
-        "ignore_case": true,
-        "priority": 50,
-        "select_keys": ["app", "title"]
-      },
-      "data": { "color": "#7aa2f7" }
-    },
-    {
-      "name": ["Uncategorized"],
-      "rule": { "type": "none" },
-      "data": { "color": "#8a8a8a" }
-    }
-  ]
-}
-```
-
-- `name` is the category path; Bitacora uses the joined path (e.g. `Work>Programming`)
-  as the category name.
-- `rule.type` is `regex` or `none`. Patterns use Rust regex syntax;
-  `ignore_case` makes matching case-insensitive.
-- `select_keys` controls which event fields are tested: `app` (window
-  class) and/or `title` (window title). Omit it to test both.
-- If several categories match, the highest explicit integer `priority`
-  (or `weight`) wins, otherwise the deepest `name` path; ties keep file order.
-- `data.color` sets the ring slice color. Bitacora also supports an optional
-  `data.ignore: true` extension to exclude a category's time from totals
-  (ActivityWatch ignores unknown fields); AFK time is always excluded.
-- The category named `Uncategorized` (normally with `rule.type = "none"`) is the
-  fallback for unmatched windows; if absent, a built-in one is used. A fuller
-  example ships in `config/categories.json`.
-
-This file has the same shape as ActivityWatch's category export
-(`{ "id", "categories" }`), so you can import it in ActivityWatch's settings
-today or sync it later; Bitacora does not read ActivityWatch's own copy yet.
+- Supports `category_sets` with `active_set_ids` (first set wins, primary
+  `tombstones` hide secondary names), legacy `classes`, and the shipped
+  ActivityWatch defaults when nothing was saved yet.
+- Rules follow ActivityWatch's format: `rule.type` (`regex` or `none`), regex
+  pattern, `ignore_case`, `select_keys` (`app` and/or `title`), and integer
+  `priority` (or legacy `weight`); otherwise the deepest category path wins,
+  with file order breaking ties.
+- `data.color` sets the category color (inherited from a parent when absent).
+- The optional `data.ignore: true` extension (the editor's "Ignore in Bitacora
+  totals" toggle) drops matching time from Bitacora's totals; AFK time is
+  always excluded.
+- The category named `Uncategorized` is the fallback for unmatched windows.
 
 ## Data
 
 ActivityWatch stays in charge of storage. Bitacora writes the standard buckets
 `aw-watcher-window_<host>` and `aw-watcher-afk_<host>`, so ActivityWatch tools
-and queries can read them too.
+and queries can read them too. Categories live in ActivityWatch's settings,
+not in Bitacora's config.
 
 ## Update
 

@@ -630,6 +630,8 @@ function applyEdit(state, oldName, form) {
   else data.color = form.color
   if (form.inheritScore === true) delete data.score
   else data.score = parseCategoryScore(form.score)
+  if (form.ignore === true) data.ignore = true
+  else delete data.ignore
   var dataClean = cleanData(data)
 
   if (target) {
@@ -934,7 +936,7 @@ function formFromCategory(cat, classes) {
   if (cat && isObject(cat.data)) {
     for (var dk in cat.data) {
       if (Object.prototype.hasOwnProperty.call(cat.data, dk) &&
-          dk !== "color" && dk !== "score")
+          dk !== "color" && dk !== "score" && dk !== "ignore")
         dataExtra[dk] = clone(cat.data[dk])
     }
   }
@@ -964,6 +966,7 @@ function formFromCategory(cat, classes) {
     inheritScore: storedScore === null || storedScore === undefined,
     score: parsedScore !== undefined ? String(parsedScore)
       : (storedScore !== undefined && storedScore !== null ? String(storedScore) : ""),
+    ignore: !!(cat && isObject(cat.data) && cat.data.ignore === true),
   }
 }
 

@@ -79,6 +79,8 @@
   "editor.delete": "Eliminar categoría",
   "editor.confirmDelete": "Confirmar eliminación",
   "editor.regexBroad": "Este patrón es muy amplio; puede coincidir con casi todo.",
+  "editor.ignoreTotals": "Ignorar en los totales de Bitacora",
+  "editor.ignoreTotalsHint": "Excluye ese tiempo de los totales de Bitacora (AFK siempre se excluye).",
   "editor.errNameEmpty": "El nombre no puede estar vacío",
   "editor.errNameTaken": "Esa categoría ya existe",
   "editor.errDescendantTaken": "Una hija chocaría con %1",

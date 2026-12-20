@@ -1,9 +1,8 @@
 # Bitacora configuration
 # Location: ~/.config/bitacora/config.toml
 #
-# Categories live in a separate file next to this one:
-#   ~/.config/bitacora/categories.json
-# It uses ActivityWatch's official category export format.
+# Categories are read from and edited in ActivityWatch's server settings
+# (gear editor in the panel or ActivityWatch's own WebUI).
 #
 # Restart the watcher after changing [general]:
 #   systemctl --user restart bitacora-watcher.service

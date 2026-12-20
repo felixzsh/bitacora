@@ -70,6 +70,7 @@ form.inheritColor = false
 form.color = "#73daca"
 form.inheritScore = false
 form.score = "5"
+form.ignore = true
 let edit = C.applyEdit(state, add.name, form)
 assert.strictEqual(edit.ok, true)
 assert.ok(edit.state.classes.some(c => c.name.join(">") === "Media>Terminal"))
@@ -113,6 +114,8 @@ assert.strictEqual(payload.classes.find(c => c.name.join(">") === "Media>Termina
   .rule.priority, 15)
 assert.strictEqual(payload.classes.find(c => c.name.join(">") === "Media>Terminal")
   .data.color, "#73daca")
+assert.strictEqual(payload.classes.find(c => c.name.join(">") === "Media>Terminal")
+  .data.ignore, true)
 
 // Multi-set merge: first set wins; tombstones hide secondary names.
 let multi = C.loadState({

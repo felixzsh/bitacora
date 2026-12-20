@@ -1,4 +1,5 @@
 mod aw;
+mod categories;
 mod config;
 mod http;
 mod hyprland;
@@ -287,7 +288,7 @@ fn ensure_wayland_display() {
 }
 
 fn run_watch(opts: &Opts) -> Result<(), String> {
-    let cfg = Config::load_general(&config_path(opts))?;
+    let cfg = Config::load(&config_path(opts))?;
     let server = server_for(&cfg, opts);
     let aw = AwClient::new(&server);
     let host = hostname();
@@ -424,9 +425,11 @@ fn fetch_events(
 }
 
 fn run_report(opts: &Opts) -> Result<(), String> {
-    let cfg = load_config(opts)?;
+    let mut cfg = load_config(opts)?;
     let server = server_for(&cfg, opts);
     let aw = AwClient::new(&server);
+    let settings = aw.get_settings().map_err(|e| format!("categories: {e}"))?;
+    cfg.categories = categories::Categories::from_settings(&settings)?;
     let host = hostname();
     let now = Utc::now();
     let start = report::range_start(now);
@@ -508,7 +511,7 @@ fn run_report(opts: &Opts) -> Result<(), String> {
 }
 
 fn run_categories(opts: &Opts) -> Result<(), String> {
-    let cfg = Config::load_general(&config_path(opts))?;
+    let cfg = Config::load(&config_path(opts))?;
     let server = server_for(&cfg, opts);
     let aw = AwClient::new(&server);
     match opts.action.as_deref().unwrap_or("get") {

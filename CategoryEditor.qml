@@ -36,7 +36,7 @@ Item {
         oldName: null, name: "", parent: [], ruleType: "none", regex: "",
         ignoreCase: false, matchFields: ["app", "title"], priority: "",
         ruleExtra: {}, dataExtra: {}, inheritColor: true, color: "#7aa2f7",
-        inheritScore: true, score: ""
+        inheritScore: true, score: "", ignore: false
     })
     property string editingOldKey: ""
     property var editingOldName: null
@@ -287,7 +287,7 @@ Item {
             oldName: null, name: "", parent: [], ruleType: "none", regex: "",
             ignoreCase: false, matchFields: ["app", "title"], priority: "",
             ruleExtra: {}, dataExtra: {}, inheritColor: true, color: "#7aa2f7",
-            inheritScore: true, score: ""
+            inheritScore: true, score: "", ignore: false
         }
     }
 
@@ -999,6 +999,8 @@ Item {
             editor.loadFromSettings(editor.service.awSettings)
             editor.message = strings.t("editor.saved")
             editor.messageError = false
+            if (editor.service && typeof editor.service.refresh === "function")
+                editor.service.refresh()
         }
         function onCategoriesSavingChanged() {
             if (editor.service && !editor.service.categoriesSaving
@@ -1968,6 +1970,22 @@ Item {
                                 HintText {
                                     text: editor.strings.t("editor.scoreHint")
                                 }
+                            }
+                        }
+
+                        RuleLine {}
+
+                        Column {
+                            width: parent.width
+                            spacing: Style.space(4)
+                            ToggleRow {
+                                label: editor.strings.t("editor.ignoreTotals")
+                                checked: editor.form.ignore
+                                onToggled: editor.setForm("ignore",
+                                    !editor.form.ignore)
+                            }
+                            HintText {
+                                text: editor.strings.t("editor.ignoreTotalsHint")
                             }
                         }
 
