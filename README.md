@@ -92,9 +92,10 @@ data are left untouched.
 
 ## Development
 
-The repo ships a rich sample report in `tests/fixtures/report.json`. Mock mode
-is only available when the installed plugin points to a local checkout (not a
-GitHub install):
+The repo ships sample data in `tests/fixtures/report.json` and a generator in
+`tests/mock-report.sh` that builds sample Day, Week and Month charts for the
+selected period. Mock mode is only available when the installed plugin points
+to a local checkout (not a GitHub install):
 
 ```bash
 ./dev/mock.sh on      # panel shows the sample data

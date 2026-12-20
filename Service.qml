@@ -30,6 +30,15 @@ Item {
     // Written by dev/mock.sh on local installs; read on every refresh.
     readonly property string mockPath: root.home
         + "/.config/bitacora/mock-report.json"
+    readonly property string mockScript: {
+        var url = String(Qt.resolvedUrl("tests/mock-report.sh"))
+        return url.indexOf("file://") === 0 ? url.slice(7) : url
+    }
+
+    // Chart selection and navigation, owned by the panel controls.
+    property string view: "day"
+    property string anchor: ""
+    property bool pendingRefresh: false
 
     property var report: null
     property bool loading: false
@@ -43,21 +52,72 @@ Item {
     readonly property var today: report && report.today ? report.today : null
     readonly property var week: report && report.week ? report.week : null
     readonly property var current: report && report.current ? report.current : null
+    readonly property var chart: report && report.chart ? report.chart : null
     readonly property double todaySeconds: today ? Number(today.total_seconds || 0) : 0
 
-    function refresh() {
-        if (proc.running)
+    function setView(next) {
+        if (next !== "day" && next !== "week" && next !== "month")
             return
+        if (root.view === next)
+            return
+        root.view = next
+        root.refresh()
+    }
+
+    function parseDate(value) {
+        var parts = String(value || "").split("-")
+        if (parts.length !== 3)
+            return null
+        var d = new Date(Number(parts[0]), Number(parts[1]) - 1,
+            Number(parts[2]))
+        return isNaN(d.getTime()) ? null : d
+    }
+
+    function dateKey(d) {
+        var m = d.getMonth() + 1
+        var day = d.getDate()
+        return d.getFullYear() + "-" + (m < 10 ? "0" : "") + m
+            + "-" + (day < 10 ? "0" : "") + day
+    }
+
+    function shiftPeriod(delta) {
+        var base = root.parseDate(root.anchor)
+        if (!base && root.chart)
+            base = root.parseDate(root.chart.anchor)
+        if (!base && root.report)
+            base = root.parseDate(root.report.date)
+        if (!base)
+            base = new Date()
+        base.setHours(12, 0, 0, 0)
+        if (root.view === "week") {
+            base.setDate(base.getDate() + 7 * delta)
+        } else if (root.view === "month") {
+            base.setDate(1)
+            base.setMonth(base.getMonth() + delta)
+        } else {
+            base.setDate(base.getDate() + delta)
+        }
+        root.anchor = root.dateKey(base)
+        root.refresh()
+    }
+
+    function refresh() {
+        if (proc.running) {
+            root.pendingRefresh = true
+            return
+        }
         root.loading = true
         root.stdoutText = ""
         root.stderrText = ""
         // Go through /bin/sh so a missing binary exits with a normal error
-        // instead of leaving QML's Process stuck in loading. If the local
-        // mock report exists, print it instead of running the watcher.
+        // instead of leaving QML's Process stuck in loading. In local mock
+        // mode the script generates a report for the selected view/anchor;
+        // otherwise the watcher binary asks ActivityWatch.
         proc.command = [
             "/bin/sh", "-c",
-            'if [ -f "$3" ]; then cat "$3"; else exec "$1" report --config "$2"; fi',
-            "bitacora", root.binPath, root.configPath, root.mockPath
+            'if [ -f "$3" ]; then exec /bin/sh "$4" report --config "$2" --view "$5" --anchor "$6"; else exec "$1" report --config "$2" --view "$5" --anchor "$6"; fi',
+            "bitacora", root.binPath, root.configPath, root.mockPath,
+            root.mockScript, root.view, root.anchor
         ]
         proc.running = true
     }
@@ -107,6 +167,10 @@ Item {
                 root.error = msg.length > 0
                     ? msg
                     : "bitacora exited with " + exitCode
+            }
+            if (root.pendingRefresh) {
+                root.pendingRefresh = false
+                root.refresh()
             }
         }
     }

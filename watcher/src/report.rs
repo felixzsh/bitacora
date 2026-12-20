@@ -78,6 +78,49 @@ pub struct WeekOut {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct ChartBar {
+    pub date: String,
+    pub seconds: f64,
+    pub is_current: bool,
+    pub is_future: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ChartOut {
+    pub view: String,
+    pub anchor: String,
+    pub week_number: Option<u32>,
+    pub total_seconds: f64,
+    pub bars: Vec<ChartBar>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum View {
+    Day,
+    Week,
+    Month,
+}
+
+impl View {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "day" => Some(View::Day),
+            "week" => Some(View::Week),
+            "month" => Some(View::Month),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            View::Day => "day",
+            View::Week => "week",
+            View::Month => "month",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct Report {
     pub version: u32,
     pub generated_at: i64,
@@ -92,6 +135,7 @@ pub struct Report {
     pub afk: bool,
     pub today: TodayOut,
     pub week: WeekOut,
+    pub chart: ChartOut,
 }
 
 #[derive(Debug, Clone)]
@@ -122,6 +166,48 @@ pub fn range_start(now: DateTime<Utc>) -> DateTime<Utc> {
     let today = now.with_timezone(&Local).date_naive();
     let first = today - ChronoDuration::days(6);
     local_midnight(first)
+}
+
+fn period_dates(view: View, anchor: NaiveDate) -> (NaiveDate, NaiveDate) {
+    match view {
+        View::Day => (anchor, anchor.succ_opt().unwrap_or(anchor)),
+        View::Week => {
+            let monday = anchor
+                - ChronoDuration::days(anchor.weekday().num_days_from_monday() as i64);
+            (monday, monday + ChronoDuration::days(7))
+        }
+        View::Month => {
+            let first = anchor.with_day(1).unwrap_or(anchor);
+            let next = if first.month() == 12 {
+                NaiveDate::from_ymd_opt(first.year() + 1, 1, 1)
+            } else {
+                NaiveDate::from_ymd_opt(first.year(), first.month() + 1, 1)
+            }
+            .unwrap_or_else(|| first.succ_opt().unwrap_or(first));
+            (first, next)
+        }
+    }
+}
+
+pub fn chart_range(view: View, anchor: NaiveDate) -> (DateTime<Utc>, DateTime<Utc>) {
+    let (start, end) = period_dates(view, anchor);
+    (local_midnight(start), local_midnight(end))
+}
+
+fn local_hour_ms(date: NaiveDate, hour: u32) -> i64 {
+    if hour >= 24 {
+        return local_midnight(date.succ_opt().unwrap_or(date)).timestamp_millis();
+    }
+    match date.and_hms_opt(hour, 0, 0) {
+        Some(naive) => Local
+            .from_local_datetime(&naive)
+            .earliest()
+            .map(|dt| dt.with_timezone(&Utc).timestamp_millis())
+            .unwrap_or_else(|| {
+                local_midnight(date).timestamp_millis() + hour as i64 * 3_600_000
+            }),
+        None => local_midnight(date).timestamp_millis() + hour as i64 * 3_600_000,
+    }
 }
 
 fn add_hours(hours: &mut [f64; 24], start_ms: i64, end_ms: i64) {
@@ -247,6 +333,132 @@ fn category_outputs(
         .collect()
 }
 
+pub fn build_chart(
+    cfg: &Config,
+    view: View,
+    anchor: NaiveDate,
+    now: DateTime<Utc>,
+    window_events: &[Event],
+    afk_events: &[Event],
+) -> ChartOut {
+    let now_ms = now.timestamp_millis();
+    let (start_date, end_date) = period_dates(view, anchor);
+    let p_start = local_midnight(start_date).timestamp_millis();
+    let p_end = local_midnight(end_date).timestamp_millis();
+    let clip_end = p_end.min(now_ms).max(p_start);
+    let count = match view {
+        View::Day => 24,
+        View::Week => 7,
+        View::Month => (end_date - start_date).num_days().max(1) as usize,
+    };
+    let mut buckets = vec![0i64; count];
+
+    let mut afk_blocks: Vec<(i64, i64)> = Vec::new();
+    for ev in afk_events {
+        if afk_status(ev) != Some(true) {
+            continue;
+        }
+        let ev_start = ev.timestamp.timestamp_millis();
+        let dur_ms = (ev.duration * 1000.0).round().max(0.0) as i64;
+        let ev_end = ev_start.saturating_add(dur_ms);
+        let s = ev_start.max(p_start);
+        let e = ev_end.min(clip_end);
+        if e > s {
+            afk_blocks.push((s, e));
+        }
+    }
+    let afk_blocks = merge_blocks(afk_blocks);
+
+    for ev in window_events {
+        let dur_ms = (ev.duration * 1000.0).round().max(0.0) as i64;
+        if dur_ms <= 0 {
+            continue;
+        }
+        let ev_start = ev.timestamp.timestamp_millis();
+        let ev_end = ev_start.saturating_add(dur_ms);
+        let s = ev_start.max(p_start);
+        let e = ev_end.min(clip_end);
+        if e <= s {
+            continue;
+        }
+        let (app, title) = window_data(ev);
+        let (_, _, _, ignore) = cfg.categories.info(cfg.categories.classify(&app, &title));
+        if ignore {
+            continue;
+        }
+        for (ps, pe) in subtract_blocks(s, e, &afk_blocks) {
+            match view {
+                View::Day => {
+                    let mut cur = ps;
+                    while cur < pe {
+                        let Some(dt) = DateTime::<Utc>::from_timestamp_millis(cur) else {
+                            break;
+                        };
+                        let local = dt.with_timezone(&Local);
+                        let hour = local.hour() as usize;
+                        let ms_into_hour = ((local.minute() as i64 * 60
+                            + local.second() as i64)
+                            * 1000
+                            + local.timestamp_subsec_millis() as i64)
+                            .rem_euclid(3_600_000);
+                        let step = (3_600_000 - ms_into_hour).max(1).min(pe - cur);
+                        if hour < count {
+                            buckets[hour] += step;
+                        }
+                        cur += step;
+                    }
+                }
+                View::Week | View::Month => {
+                    for (date, s2, e2) in split_by_day(ps, pe) {
+                        let idx = (date - start_date).num_days();
+                        if idx >= 0 && (idx as usize) < count {
+                            buckets[idx as usize] += e2 - s2;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let date_str = |d: NaiveDate| d.format("%Y-%m-%d").to_string();
+    let mut bars = Vec::with_capacity(count);
+    for i in 0..count {
+        let (date, s, e) = match view {
+            View::Day => (
+                start_date,
+                local_hour_ms(start_date, i as u32),
+                local_hour_ms(start_date, i as u32 + 1),
+            ),
+            View::Week | View::Month => {
+                let d = start_date + ChronoDuration::days(i as i64);
+                (
+                    d,
+                    local_midnight(d).timestamp_millis(),
+                    local_midnight(d + ChronoDuration::days(1)).timestamp_millis(),
+                )
+            }
+        };
+        bars.push(ChartBar {
+            date: date_str(date),
+            seconds: secs(buckets[i]),
+            is_current: now_ms >= s && now_ms < e,
+            is_future: s > now_ms,
+        });
+    }
+    let total_ms: i64 = buckets.iter().sum();
+    ChartOut {
+        view: view.as_str().to_string(),
+        anchor: date_str(anchor),
+        week_number: if view == View::Week {
+            Some(anchor.iso_week().week())
+        } else {
+            None
+        },
+        total_seconds: secs(total_ms),
+        bars,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn build_report(
     cfg: &Config,
@@ -256,6 +468,10 @@ pub fn build_report(
     window_events: &[Event],
     afk_events: &[Event],
     available: bool,
+    view: View,
+    anchor: NaiveDate,
+    chart_window_events: &[Event],
+    chart_afk_events: &[Event],
 ) -> Report {
     let now_ms = now.timestamp_millis();
     let today_date = now.with_timezone(&Local).date_naive();
@@ -598,6 +814,15 @@ pub fn build_report(
         categories: category_outputs(&week_cat_ms, &cfg.categories),
     };
 
+    let chart = build_chart(
+        cfg,
+        view,
+        anchor,
+        now,
+        chart_window_events,
+        chart_afk_events,
+    );
+
     Report {
         version: 1,
         generated_at: now.timestamp(),
@@ -612,6 +837,7 @@ pub fn build_report(
         afk: afk_now,
         today,
         week,
+        chart,
     }
 }
 
@@ -700,6 +926,10 @@ match_apps = ["^lock$"]
             &windows,
             &afks,
             true,
+            View::Day,
+            date,
+            &windows,
+            &afks,
         );
         // code 45m + github 20m; lock ignored
         assert_eq!(report.today.total_seconds, 3900.0);
@@ -736,6 +966,10 @@ match_apps = ["^lock$"]
             &windows,
             &afks,
             true,
+            View::Day,
+            date,
+            &windows,
+            &afks,
         );
         let current = report.current.expect("current window");
         assert_eq!(current.app, "code");
@@ -764,6 +998,10 @@ match_apps = ["^lock$"]
             &windows,
             &[],
             true,
+            View::Day,
+            today,
+            &windows,
+            &[],
         );
         assert_eq!(report.today.total_seconds, 600.0);
         assert_eq!(report.week.total_seconds, 2400.0);
@@ -777,10 +1015,74 @@ match_apps = ["^lock$"]
     fn no_bucket_means_unavailable_and_empty() {
         let cfg = test_config();
         let now = Utc::now();
-        let report = build_report(&cfg, now, "host", "http://127.0.0.1:5600", &[], &[], false);
+        let date = NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+        let report = build_report(
+            &cfg,
+            now,
+            "host",
+            "http://127.0.0.1:5600",
+            &[],
+            &[],
+            false,
+            View::Day,
+            date,
+            &[],
+            &[],
+        );
         assert!(!report.available);
         assert_eq!(report.today.total_seconds, 0.0);
         assert!(report.current.is_none());
         assert!(report.today.peak_hour.is_none());
+    }
+
+    #[test]
+    fn chart_day_has_24_bars_and_marks_current_hour() {
+        let cfg = test_config();
+        let date = NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+        let now = local_dt(date, 15, 0);
+        let windows = vec![
+            event(date, 10, 0, 1800.0, win("code", "main.rs")),
+            event(date, 14, 30, 1800.0, win("code", "lib.rs")),
+        ];
+        let chart = build_chart(&cfg, View::Day, date, now, &windows, &[]);
+        assert_eq!(chart.view, "day");
+        assert_eq!(chart.bars.len(), 24);
+        assert_eq!(chart.bars[10].seconds, 1800.0);
+        assert_eq!(chart.bars[14].seconds, 1800.0);
+        assert!(chart.bars[15].is_current);
+        assert!(chart.bars[16].is_future);
+        assert!(!chart.bars[10].is_current);
+        assert_eq!(chart.total_seconds, 3600.0);
+    }
+
+    #[test]
+    fn chart_week_keeps_future_days_empty() {
+        let cfg = test_config();
+        let today = NaiveDate::from_ymd_opt(2026, 12, 16).unwrap(); // Wednesday
+        let monday = NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();
+        let now = local_dt(today, 12, 0);
+        let windows = vec![event(monday, 10, 0, 3600.0, win("code", "main.rs"))];
+        let chart = build_chart(&cfg, View::Week, today, now, &windows, &[]);
+        assert_eq!(chart.bars.len(), 7);
+        assert_eq!(chart.week_number, Some(51));
+        assert_eq!(chart.bars[0].seconds, 3600.0);
+        assert!(chart.bars[2].is_current);
+        assert!(chart.bars[3].is_future);
+        assert_eq!(chart.bars[3].seconds, 0.0);
+        assert!(chart.bars[6].is_future);
+    }
+
+    #[test]
+    fn chart_month_has_one_bar_per_day() {
+        let cfg = test_config();
+        let date = NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+        let now = local_dt(date, 15, 0);
+        let windows = vec![event(date, 10, 0, 900.0, win("code", "main.rs"))];
+        let chart = build_chart(&cfg, View::Month, date, now, &windows, &[]);
+        assert_eq!(chart.bars.len(), 31);
+        assert_eq!(chart.bars[19].seconds, 900.0);
+        assert!(chart.bars[19].is_current);
+        assert!(chart.bars[20].is_future);
+        assert_eq!(chart.total_seconds, 900.0);
     }
 }

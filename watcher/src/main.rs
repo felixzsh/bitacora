@@ -6,7 +6,7 @@ mod idle;
 mod report;
 
 use aw::{AwBucket, AwClient};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Local, NaiveDate, Utc};
 use config::{default_config_path, Config};
 use hyprland::Hyprland;
 use serde_json::{Map, Value};
@@ -35,6 +35,8 @@ struct Opts {
     command: String,
     config: Option<PathBuf>,
     server: Option<String>,
+    view: Option<String>,
+    anchor: Option<String>,
 }
 
 fn help() -> &'static str {
@@ -43,6 +45,7 @@ fn help() -> &'static str {
      Usage:\n\
        bitacora watch  [--config PATH] [--server URL]\n\
        bitacora report [--config PATH] [--server URL]\n\
+         [--view day|week|month] [--anchor YYYY-MM-DD]\n\
      \n\
      Commands:\n\
        watch    Track the active Hyprland window and idle state into ActivityWatch\n\
@@ -50,13 +53,17 @@ fn help() -> &'static str {
      \n\
      Options:\n\
        --config PATH   TOML config (default ~/.config/bitacora/config.toml)\n\
-       --server URL    ActivityWatch server (default http://127.0.0.1:5600)\n"
+       --server URL    ActivityWatch server (default http://127.0.0.1:5600)\n\
+       --view VIEW     Chart range: day (default), week or month\n\
+       --anchor DATE   Date YYYY-MM-DD inside the chart range (default today)\n"
 }
 
 fn parse_args(args: &[String]) -> Result<Opts, String> {
     let mut command = String::new();
     let mut config = None;
     let mut server = None;
+    let mut view = None;
+    let mut anchor = None;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -75,11 +82,31 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
                 }
                 server = Some(args[i].clone());
             }
+            "--view" => {
+                i += 1;
+                if i >= args.len() {
+                    return Err("--view requires day, week or month".into());
+                }
+                view = Some(args[i].clone());
+            }
+            "--anchor" => {
+                i += 1;
+                if i >= args.len() {
+                    return Err("--anchor requires a YYYY-MM-DD date".into());
+                }
+                anchor = Some(args[i].clone());
+            }
             arg if arg.starts_with("--config=") => {
                 config = Some(PathBuf::from(&arg["--config=".len()..]));
             }
             arg if arg.starts_with("--server=") => {
                 server = Some(arg["--server=".len()..].to_string());
+            }
+            arg if arg.starts_with("--view=") => {
+                view = Some(arg["--view=".len()..].to_string());
+            }
+            arg if arg.starts_with("--anchor=") => {
+                anchor = Some(arg["--anchor=".len()..].to_string());
             }
             arg if arg.starts_with('-') => {
                 return Err(format!("unknown option: {arg}"));
@@ -101,6 +128,8 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
         command,
         config,
         server,
+        view,
+        anchor,
     })
 }
 
@@ -332,6 +361,17 @@ fn run_report(opts: &Opts) -> Result<(), String> {
     let host = hostname();
     let now = Utc::now();
     let start = report::range_start(now);
+    let view = match opts.view.as_deref().map(str::trim) {
+        None | Some("") => report::View::Day,
+        Some(value) => report::View::parse(value)
+            .ok_or_else(|| format!("unknown view '{value}' (use day, week or month)"))?,
+    };
+    let today = now.with_timezone(&Local).date_naive();
+    let anchor = match opts.anchor.as_deref().map(str::trim) {
+        None | Some("") => today,
+        Some(value) => NaiveDate::parse_from_str(value, "%Y-%m-%d")
+            .map_err(|e| format!("invalid --anchor '{value}': {e}"))?,
+    };
 
     let buckets = aw.list_buckets().map_err(|e| {
         format!(
@@ -352,6 +392,22 @@ fn run_report(opts: &Opts) -> Result<(), String> {
 
     let window_events = fetch_events(&aw, window_id.as_deref(), start, now)?;
     let afk_events = fetch_events(&aw, afk_id.as_deref(), start, now)?;
+    let (chart_start, chart_end) = report::chart_range(view, anchor);
+    let reuse = chart_start.timestamp_millis() >= start.timestamp_millis()
+        || chart_start > now;
+    let extra_chart = if !reuse {
+        let end = chart_end.min(now);
+        Some((
+            fetch_events(&aw, window_id.as_deref(), chart_start, end)?,
+            fetch_events(&aw, afk_id.as_deref(), chart_start, end)?,
+        ))
+    } else {
+        None
+    };
+    let (chart_window, chart_afk) = match &extra_chart {
+        Some((w, a)) => (w.as_slice(), a.as_slice()),
+        None => (window_events.as_slice(), afk_events.as_slice()),
+    };
     let available = window_id.is_some();
     let report = report::build_report(
         &cfg,
@@ -361,6 +417,10 @@ fn run_report(opts: &Opts) -> Result<(), String> {
         &window_events,
         &afk_events,
         available,
+        view,
+        anchor,
+        chart_window,
+        chart_afk,
     );
     let json = serde_json::to_string(&report).map_err(|e| e.to_string())?;
     println!("{json}");

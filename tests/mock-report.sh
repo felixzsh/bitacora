@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
-# Emits the canned report for UI screenshots (see look plugin).
+# Emits a mock report for look-plugin previews and mock mode.
 set -euo pipefail
-cat "$(dirname "$0")/fixtures/report.json"
+exec python3 "$(cd "$(dirname "$0")" && pwd)/mock_report.py" "$@"

@@ -70,21 +70,34 @@ BarWidget {
     property var previewReport: null
     readonly property var today: root.report && root.report.today
         ? root.report.today : null
-    readonly property var week: root.report && root.report.week
-        ? root.report.week : null
     readonly property var categories: root.today && root.today.categories
         ? root.today.categories : []
     readonly property var apps: root.today && root.today.apps
         ? root.today.apps : []
-    readonly property var segments: root.today && root.today.segments
-        ? root.today.segments : []
     readonly property real todayTotal: root.today
         ? Number(root.today.total_seconds || 0) : 0
     readonly property var topApps: Format.topApps(root.apps, 6)
     readonly property real maxApp: root.apps.length > 0
         ? Number(root.apps[0].seconds || 0) : 0
     readonly property real otherSeconds: Format.restAppsSeconds(root.apps, 6)
-    readonly property real weekMax: Format.maxSeconds(root.week ? root.week.days : [])
+    readonly property var chart: root.report && root.report.chart
+        ? root.report.chart : null
+    readonly property var chartBars: root.chart && root.chart.bars
+        ? root.chart.bars : []
+    readonly property string chartView: root.chart && root.chart.view
+        ? String(root.chart.view)
+        : (root.service ? root.service.view : "day")
+    readonly property real chartMax: {
+        var max = 0
+        for (var i = 0; i < root.chartBars.length; ++i) {
+            var v = Number(root.chartBars[i].seconds) || 0
+            if (v > max)
+                max = v
+        }
+        return max
+    }
+    readonly property int chartSpacing: root.chartView === "month"
+        ? 1 : (root.chartView === "day" ? 2 : Style.space(6))
     readonly property bool dataVisible: !!root.report && root.report.available === true
     readonly property bool setupVisible: !root.report
         && (!root.service || !!root.service.error)
@@ -107,6 +120,48 @@ BarWidget {
 
     function dayShort(dateStr) {
         return Format.dayShort(dateStr, Qt.locale(I18n.formatLocale))
+    }
+
+    function chartPeriodLabel() {
+        var c = root.chart
+        if (!c)
+            return ""
+        if (root.chartView === "week")
+            return strings.t("panel.weekNumber").arg(root.fmtNum(c.week_number || 0))
+        var locale = Qt.locale(I18n.formatLocale)
+        if (root.chartView === "month")
+            return Format.monthLabel(c.anchor, locale)
+        return Format.dateLabel(c.anchor, locale)
+    }
+
+    function showChartBarLabel(bar, index) {
+        if (root.chartView === "day")
+            return index % 3 === 0
+        if (root.chartView === "week")
+            return true
+        if (root.chartView === "month") {
+            var d = Format.dayOfMonth(bar.date)
+            return d === 1 || d % 5 === 0 || bar.is_current === true
+        }
+        return false
+    }
+
+    function chartBarLabel(bar, index) {
+        if (root.chartView === "day")
+            return Format.hourShort(index)
+        if (root.chartView === "week")
+            return root.dayShort(bar.date)
+        if (root.chartView === "month")
+            return String(Format.dayOfMonth(bar.date))
+        return ""
+    }
+
+    function chartBarOpacity(bar) {
+        if (bar.is_current === true)
+            return 1.0
+        if (bar.is_future === true)
+            return 0.16
+        return (Number(bar.seconds) || 0) > 0 ? 0.52 : 0.22
     }
 
     function colorFor(hex, fallback) {
@@ -212,6 +267,65 @@ BarWidget {
                 font.pixelSize: Style.font.caption
                 elide: Text.ElideRight
             }
+        }
+    }
+
+    component SegmentButton: Rectangle {
+        id: seg
+        property string label
+        property bool selected: false
+        signal activated()
+
+        implicitWidth: segText.implicitWidth + Style.space(14)
+        implicitHeight: segText.implicitHeight + Style.space(8)
+        radius: Style.space(4)
+        color: seg.selected
+            ? Util.alpha(Commons.Color.accent, 0.28)
+            : root.trackColor
+        border.width: seg.selected ? 1 : 0
+        border.color: Util.alpha(Commons.Color.accent, 0.55)
+
+        Text {
+            id: segText
+            anchors.centerIn: parent
+            textFormat: Text.PlainText
+            text: seg.label
+            color: seg.selected ? root.textColor : root.dimText
+            font.family: Style.font.family
+            font.pixelSize: Style.font.bodySmall
+            font.bold: seg.selected
+        }
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: seg.activated()
+        }
+    }
+
+    component NavButton: Rectangle {
+        id: nav
+        property string glyph: "‹"
+        signal activated()
+
+        implicitWidth: Style.space(22)
+        implicitHeight: Style.space(22)
+        radius: Style.space(4)
+        color: navArea.containsMouse ? root.trackColor : "transparent"
+
+        Text {
+            anchors.centerIn: parent
+            textFormat: Text.PlainText
+            text: nav.glyph
+            color: root.textColor
+            font.family: Style.font.family
+            font.pixelSize: Style.font.subtitle
+        }
+        MouseArea {
+            id: navArea
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: nav.activated()
         }
     }
 
@@ -398,100 +512,119 @@ BarWidget {
                 }
             }
 
-            // ---- Day timeline ------------------------------------------
+            // ---- Filters + bars ----------------------------------------
             Column {
-                visible: root.dataVisible
+                visible: root.dataVisible && root.chartBars.length > 0
                 width: parent.width
-                spacing: Style.space(5)
+                spacing: Style.space(6)
 
-                SectionTitle { text: strings.t("panel.timeline") }
-                Rectangle {
-                    id: timelineTrack
+                RowLayout {
                     width: parent.width
-                    height: Style.space(14)
-                    radius: Style.space(4)
-                    color: root.trackColor
-                    clip: true
+                    spacing: Style.space(6)
 
-                    Item {
-                        anchors.fill: parent
-                        Repeater {
-                            model: root.segments
-                            Rectangle {
-                                readonly property real dayMs: 86400000
-                                readonly property real startFrac: Math.max(0,
-                                    Math.min(1,
-                                        (Number(modelData.start_ms)
-                                            - Number(root.report.day_start_ms))
-                                            / dayMs))
-                                readonly property real endFrac: Math.max(0,
-                                    Math.min(1,
-                                        (Number(modelData.end_ms)
-                                            - Number(root.report.day_start_ms))
-                                            / dayMs))
-                                x: timelineTrack.width * startFrac
-                                width: Math.max(1,
-                                    timelineTrack.width
-                                        * Math.max(0, endFrac - startFrac))
-                                height: timelineTrack.height
-                                color: root.categoryColor(modelData.category)
-                                opacity: 0.9
-                            }
+                    Row {
+                        spacing: 2
+                        SegmentButton {
+                            label: strings.t("panel.day")
+                            selected: root.chartView === "day"
+                            onActivated: if (root.service) root.service.setView("day")
                         }
-                        Rectangle {
-                            width: 1
-                            height: parent.height
-                            color: Util.alpha(Commons.Color.popups.text, 0.7)
-                            x: timelineTrack.width * Math.max(0, Math.min(1,
-                                root.report
-                                    ? (Number(root.report.now_ms)
-                                        - Number(root.report.day_start_ms)) / 86400000
-                                    : 0))
+                        SegmentButton {
+                            label: strings.t("panel.week")
+                            selected: root.chartView === "week"
+                            onActivated: if (root.service) root.service.setView("week")
+                        }
+                        SegmentButton {
+                            label: strings.t("panel.month")
+                            selected: root.chartView === "month"
+                            onActivated: if (root.service) root.service.setView("month")
+                        }
+                    }
+                    Item { Layout.fillWidth: true }
+                    RowLayout {
+                        spacing: Style.space(2)
+                        NavButton {
+                            glyph: "‹"
+                            onActivated: if (root.service) root.service.shiftPeriod(-1)
+                        }
+                        Text {
+                            textFormat: Text.PlainText
+                            text: root.chartPeriodLabel()
+                            color: root.textColor
+                            font.family: Style.font.family
+                            font.pixelSize: Style.font.body
+                            font.bold: true
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
+                            Layout.preferredWidth: Style.space(112)
+                        }
+                        NavButton {
+                            glyph: "›"
+                            onActivated: if (root.service) root.service.shiftPeriod(1)
                         }
                     }
                 }
-                RowLayout {
+
+                Row {
+                    id: chartRow
                     width: parent.width
-                    spacing: 0
-                    Text {
-                        textFormat: Text.PlainText
-                        text: "00"
-                        color: root.dimText
-                        font.family: Style.font.family
-                        font.pixelSize: Style.font.caption
+                    spacing: root.chartSpacing
+
+                    Repeater {
+                        model: root.chartBars
+                        Column {
+                            width: Math.max(1,
+                                (chartRow.width
+                                    - (root.chartBars.length - 1)
+                                        * root.chartSpacing)
+                                    / Math.max(1, root.chartBars.length))
+                            spacing: Style.space(3)
+
+                            Item {
+                                width: parent.width
+                                height: Style.space(46)
+
+                                Rectangle {
+                                    anchors.bottom: parent.bottom
+                                    width: parent.width
+                                    height: root.chartMax > 0
+                                        ? Math.max(Style.space(2),
+                                            parent.height
+                                                * (Number(modelData.seconds) || 0)
+                                                / root.chartMax)
+                                        : Style.space(2)
+                                    radius: Math.min(Style.space(2), width / 2)
+                                    color: Commons.Color.accent
+                                    opacity: root.chartBarOpacity(modelData)
+                                }
+                            }
+                            Text {
+                                visible: root.showChartBarLabel(modelData, index)
+                                width: parent.width
+                                horizontalAlignment: Text.AlignHCenter
+                                textFormat: Text.PlainText
+                                text: root.chartBarLabel(modelData, index)
+                                color: modelData.is_current === true
+                                    ? root.textColor : root.dimText
+                                font.family: Style.font.family
+                                font.pixelSize: root.chartView === "month"
+                                    ? Math.max(8, Style.font.caption - 1)
+                                    : Style.font.caption
+                                font.bold: modelData.is_current === true
+                            }
+                        }
                     }
-                    Item { Layout.fillWidth: true }
-                    Text {
-                        textFormat: Text.PlainText
-                        text: "06"
-                        color: root.dimText
-                        font.family: Style.font.family
-                        font.pixelSize: Style.font.caption
-                    }
-                    Item { Layout.fillWidth: true }
-                    Text {
-                        textFormat: Text.PlainText
-                        text: "12"
-                        color: root.dimText
-                        font.family: Style.font.family
-                        font.pixelSize: Style.font.caption
-                    }
-                    Item { Layout.fillWidth: true }
-                    Text {
-                        textFormat: Text.PlainText
-                        text: "18"
-                        color: root.dimText
-                        font.family: Style.font.family
-                        font.pixelSize: Style.font.caption
-                    }
-                    Item { Layout.fillWidth: true }
-                    Text {
-                        textFormat: Text.PlainText
-                        text: "24"
-                        color: root.dimText
-                        font.family: Style.font.family
-                        font.pixelSize: Style.font.caption
-                    }
+                }
+
+                Text {
+                    width: parent.width
+                    textFormat: Text.PlainText
+                    text: strings.t("panel.periodTotal").arg(
+                        root.fmtDuration(root.chart
+                            ? root.chart.total_seconds : 0))
+                    color: root.dimText
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.caption
                 }
             }
 
@@ -672,75 +805,6 @@ BarWidget {
                         color: root.dimText
                         font.family: Style.font.family
                         font.pixelSize: Style.font.bodySmall
-                    }
-                }
-            }
-
-            // ---- Week bars ---------------------------------------------
-            Column {
-                visible: root.dataVisible && root.week !== null
-                    && root.week.days && root.week.days.length === 7
-                width: parent.width
-                spacing: Style.space(6)
-
-                RowLayout {
-                    width: parent.width
-                    SectionTitle { text: strings.t("panel.week") }
-                    Item { Layout.fillWidth: true }
-                    Text {
-                        textFormat: Text.PlainText
-                        text: strings.t("panel.avg").arg(
-                            root.fmtDuration(root.week
-                                ? root.week.avg_seconds : 0))
-                        color: root.dimText
-                        font.family: Style.font.family
-                        font.pixelSize: Style.font.bodySmall
-                    }
-                }
-                Row {
-                    id: weekRow
-                    width: parent.width
-                    spacing: Style.space(6)
-
-                    Repeater {
-                        model: root.week ? root.week.days : []
-                        Column {
-                            width: (weekRow.width - 6 * weekRow.spacing) / 7
-                            spacing: Style.space(3)
-
-                            Item {
-                                width: parent.width
-                                height: Style.space(38)
-                                Rectangle {
-                                    anchors.bottom: parent.bottom
-                                    width: parent.width
-                                    height: root.weekMax > 0
-                                        ? Math.max(Style.space(2),
-                                            parent.height
-                                                * (Number(modelData.total_seconds) || 0)
-                                                / root.weekMax)
-                                        : Style.space(2)
-                                    radius: Style.space(2)
-                                    color: root.colorFor(
-                                        modelData.color, Commons.Color.accent)
-                                    opacity: modelData.is_today
-                                        ? 1.0
-                                        : (Number(modelData.total_seconds) > 0
-                                            ? 0.6 : 0.25)
-                                }
-                            }
-                            Text {
-                                width: parent.width
-                                horizontalAlignment: Text.AlignHCenter
-                                textFormat: Text.PlainText
-                                text: root.dayShort(modelData.date)
-                                color: modelData.is_today
-                                    ? root.textColor : root.dimText
-                                font.family: Style.font.family
-                                font.pixelSize: Style.font.caption
-                                font.bold: modelData.is_today
-                            }
-                        }
                     }
                 }
             }

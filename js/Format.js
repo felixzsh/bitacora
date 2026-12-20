@@ -54,6 +54,31 @@ function hourLabel(hour) {
   return (h < 10 ? "0" : "") + h + ":00"
 }
 
+function hourShort(hour) {
+  var h = Math.floor(Number(hour) || 0)
+  return (h < 10 ? "0" : "") + h
+}
+
+function dayOfMonth(dateStr) {
+  var parts = String(dateStr || "").split("-")
+  return parts.length === 3 ? Number(parts[2]) : 0
+}
+
+function monthLabel(dateStr, locale) {
+  var parts = String(dateStr || "").split("-")
+  if (parts.length !== 3) return ""
+  var d = new Date(Number(parts[0]), Number(parts[1]) - 1, 1)
+  if (isNaN(d.getTime())) return ""
+  if (locale && typeof d.toLocaleDateString === "function") {
+    try {
+      if (typeof locale === "string")
+        return d.toLocaleDateString(locale, { month: "long", year: "numeric" })
+      return d.toLocaleDateString(locale, "MMMM yyyy")
+    } catch (e) {}
+  }
+  return String(parts[0]) + "-" + String(parts[1])
+}
+
 function dayShort(dateStr, locale) {
   var parts = String(dateStr || "").split("-")
   if (parts.length !== 3) return ""
@@ -86,6 +111,9 @@ if (typeof module !== "undefined" && module.exports) {
     restAppsSeconds: restAppsSeconds,
     maxSeconds: maxSeconds,
     hourLabel: hourLabel,
+    hourShort: hourShort,
+    dayOfMonth: dayOfMonth,
+    monthLabel: monthLabel,
     dayShort: dayShort,
     dateLabel: dateLabel,
   }
