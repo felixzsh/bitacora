@@ -10,6 +10,8 @@
   "panel.month": "Mes",
   "panel.weekNumber": "Semana %1",
   "panel.periodTotal": "total %1",
+  "chart.future": "Próximo",
+  "chart.noActivity": "Sin actividad",
   "panel.categories": "Por categoría",
   "panel.apps": "Apps principales",
   "panel.afkTime": "%1 ausente",

@@ -164,6 +164,26 @@ BarWidget {
         return (Number(bar.seconds) || 0) > 0 ? 0.52 : 0.22
     }
 
+    function chartTooltipText(bar, index) {
+        if (!bar)
+            return ""
+        var label
+        if (root.chartView === "day")
+            label = Format.hourShort(index) + ":00 – "
+                + Format.hourShort((index + 1) % 24) + ":00"
+        else
+            label = Format.dateLabel(bar.date, Qt.locale(I18n.formatLocale))
+        var seconds = Number(bar.seconds) || 0
+        var value
+        if (seconds <= 0 && bar.is_future === true)
+            value = strings.t("chart.future")
+        else if (seconds <= 0)
+            value = strings.t("chart.noActivity")
+        else
+            value = root.fmtDuration(seconds)
+        return label + "\n" + value
+    }
+
     function colorFor(hex, fallback) {
         return Format.validColor(hex) ? hex : fallback
     }
@@ -565,54 +585,104 @@ BarWidget {
                     }
                 }
 
-                Row {
-                    id: chartRow
+                Item {
+                    id: chartArea
                     width: parent.width
-                    spacing: root.chartSpacing
+                    height: chartRow.height
 
-                    Repeater {
-                        model: root.chartBars
-                        Column {
-                            width: Math.max(1,
-                                (chartRow.width
-                                    - (root.chartBars.length - 1)
-                                        * root.chartSpacing)
-                                    / Math.max(1, root.chartBars.length))
-                            spacing: Style.space(3)
+                    readonly property real barWidth: root.chartBars.length > 0
+                        ? Math.max(1,
+                            (width - (root.chartBars.length - 1)
+                                * root.chartSpacing)
+                                / root.chartBars.length)
+                        : 0
+                    readonly property real slot: root.chartBars.length > 0
+                        ? (width + root.chartSpacing) / root.chartBars.length
+                        : 1
+                    readonly property int hoveredIndex: chartMouse.containsMouse
+                        && width > 0 && root.chartBars.length > 0
+                        ? Math.max(0, Math.min(root.chartBars.length - 1,
+                            Math.floor(chartMouse.mouseX / slot)))
+                        : -1
+                    readonly property var hoveredBar: hoveredIndex >= 0
+                        ? root.chartBars[hoveredIndex] : null
 
-                            Item {
-                                width: parent.width
-                                height: Style.space(46)
+                    Rectangle {
+                        visible: chartArea.hoveredIndex >= 0
+                        x: chartArea.hoveredIndex * (chartArea.barWidth
+                            + root.chartSpacing) - 1
+                        y: -Style.space(2)
+                        width: chartArea.barWidth + 2
+                        height: chartArea.height + Style.space(4)
+                        radius: Style.space(2)
+                        color: Util.alpha(Commons.Color.popups.text, 0.10)
+                    }
 
-                                Rectangle {
-                                    anchors.bottom: parent.bottom
+                    Row {
+                        id: chartRow
+                        width: parent.width
+                        spacing: root.chartSpacing
+
+                        Repeater {
+                            model: root.chartBars
+                            Column {
+                                width: chartArea.barWidth
+                                spacing: Style.space(3)
+
+                                Item {
                                     width: parent.width
-                                    height: root.chartMax > 0
-                                        ? Math.max(Style.space(2),
-                                            parent.height
-                                                * (Number(modelData.seconds) || 0)
-                                                / root.chartMax)
-                                        : Style.space(2)
-                                    radius: Math.min(Style.space(2), width / 2)
-                                    color: Commons.Color.accent
-                                    opacity: root.chartBarOpacity(modelData)
+                                    height: Style.space(46)
+
+                                    Rectangle {
+                                        anchors.bottom: parent.bottom
+                                        width: parent.width
+                                        height: root.chartMax > 0
+                                            ? Math.max(Style.space(2),
+                                                parent.height
+                                                    * (Number(modelData.seconds) || 0)
+                                                    / root.chartMax)
+                                            : Style.space(2)
+                                        radius: Math.min(Style.space(2), width / 2)
+                                        color: Commons.Color.accent
+                                        opacity: root.chartBarOpacity(modelData)
+                                    }
+                                }
+                                Text {
+                                    visible: root.showChartBarLabel(modelData, index)
+                                    width: parent.width
+                                    horizontalAlignment: Text.AlignHCenter
+                                    textFormat: Text.PlainText
+                                    text: root.chartBarLabel(modelData, index)
+                                    color: modelData.is_current === true
+                                        ? root.textColor : root.dimText
+                                    font.family: Style.font.family
+                                    font.pixelSize: root.chartView === "month"
+                                        ? Math.max(8, Style.font.caption - 1)
+                                        : Style.font.caption
+                                    font.bold: modelData.is_current === true
                                 }
                             }
-                            Text {
-                                visible: root.showChartBarLabel(modelData, index)
-                                width: parent.width
-                                horizontalAlignment: Text.AlignHCenter
-                                textFormat: Text.PlainText
-                                text: root.chartBarLabel(modelData, index)
-                                color: modelData.is_current === true
-                                    ? root.textColor : root.dimText
-                                font.family: Style.font.family
-                                font.pixelSize: root.chartView === "month"
-                                    ? Math.max(8, Style.font.caption - 1)
-                                    : Style.font.caption
-                                font.bold: modelData.is_current === true
-                            }
                         }
+                    }
+
+                    MouseArea {
+                        id: chartMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                    }
+
+                    PanelToolTip {
+                        visible: chartArea.hoveredBar !== null
+                        delay: 0
+                        fontFamily: Style.font.family
+                        x: Math.max(0, Math.min(chartArea.width - width,
+                            (chartArea.hoveredIndex + 0.5) * chartArea.slot
+                                - width / 2))
+                        y: -height - Style.space(6)
+                        text: chartArea.hoveredBar
+                            ? root.chartTooltipText(chartArea.hoveredBar,
+                                chartArea.hoveredIndex)
+                            : ""
                     }
                 }
 
