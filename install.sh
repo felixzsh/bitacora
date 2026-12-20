@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Installs Activity Tracker: Rust watcher, config and systemd user units.
+# Installs Bitacora: Rust watcher, config and systemd user units.
 # Requires aw-server-rust to be installed already (see README).
 # Idempotent; safe to re-run after `git pull`.
 set -euo pipefail
 
 PLUGIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BIN_DIR="${XDG_BIN_HOME:-$HOME/.local/bin}"
-BIN="$BIN_DIR/activity-tracker"
-CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/activity-tracker"
+BIN="$BIN_DIR/bitacora"
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/bitacora"
 CONFIG_FILE="$CONFIG_DIR/config.toml"
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
-SERVER_UNIT="activity-tracker-server.service"
-WATCHER_UNIT="activity-tracker-watcher.service"
+SERVER_UNIT="bitacora-server.service"
+WATCHER_UNIT="bitacora-watcher.service"
 
 say() { printf '\033[1m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[33mwarning:\033[0m %s\n' "$*" >&2; }
@@ -43,9 +43,9 @@ if [[ ! -x "$SERVER_BIN" ]]; then
   die "aw-server-rust no es ejecutable o no existe: $SERVER_BIN"
 fi
 
-say "Building activity-tracker"
+say "Building bitacora"
 cargo build --release --manifest-path "$PLUGIN_DIR/watcher/Cargo.toml"
-install -Dm755 "$PLUGIN_DIR/watcher/target/release/activity-tracker" "$BIN"
+install -Dm755 "$PLUGIN_DIR/watcher/target/release/bitacora" "$BIN"
 
 # --- Config ----------------------------------------------------------------
 mkdir -p "$CONFIG_DIR"
@@ -73,7 +73,7 @@ else
   say "Writing $SERVER_UNIT"
   cat > "$UNIT_DIR/$SERVER_UNIT" <<EOF
 [Unit]
-Description=ActivityWatch server (aw-server-rust) for Activity Tracker
+Description=ActivityWatch server (aw-server-rust) for Bitacora
 After=network.target
 
 [Service]
@@ -92,7 +92,7 @@ fi
 say "Writing $WATCHER_UNIT"
 cat > "$UNIT_DIR/$WATCHER_UNIT" <<EOF
 [Unit]
-Description=Activity Tracker watcher (Hyprland windows + idle)
+Description=Bitacora watcher (Hyprland windows + idle)
 After=graphical-session.target
 ${wants_line}
 StartLimitIntervalSec=60

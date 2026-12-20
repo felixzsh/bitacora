@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "id": "felixzsh.activity-tracker",
-  "name": "Activity Tracker",
+  "id": "felixzsh.bitacora",
+  "name": "Bitacora",
   "version": "0.1.0",
   "author": "felixzsh",
   "license": "MIT",
-  "description": "Where your time goes, powered by ActivityWatch: focused time per app and category, a day timeline, a 7-day trend and insights in the bar.",
+  "description": "Bitacora — where your time goes, powered by ActivityWatch: focused time per app and category, a day timeline, a 7-day trend and insights in the bar.",
   "kinds": ["service", "bar-widget"],
   "keepLoaded": true,
   "entryPoints": {
@@ -13,7 +13,7 @@
     "barWidget": "BarWidget.qml"
   },
   "barWidget": {
-    "displayName": "Activity",
+    "displayName": "Bitacora",
     "description": "Focused screen time today, per app and category, with a day timeline and weekly trend",
     "category": "Wellbeing",
     "allowMultiple": false,

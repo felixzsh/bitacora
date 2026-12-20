@@ -38,18 +38,18 @@ struct Opts {
 }
 
 fn help() -> &'static str {
-    "activity-tracker — ActivityWatch watcher and reporter for Hyprland\n\
+    "bitacora — ActivityWatch watcher and reporter for Hyprland\n\
      \n\
      Usage:\n\
-       activity-tracker watch  [--config PATH] [--server URL]\n\
-       activity-tracker report [--config PATH] [--server URL]\n\
+       bitacora watch  [--config PATH] [--server URL]\n\
+       bitacora report [--config PATH] [--server URL]\n\
      \n\
      Commands:\n\
        watch    Track the active Hyprland window and idle state into ActivityWatch\n\
        report   Print a JSON summary of today and the last 7 days\n\
      \n\
      Options:\n\
-       --config PATH   TOML config (default ~/.config/activity-tracker/config.toml)\n\
+       --config PATH   TOML config (default ~/.config/bitacora/config.toml)\n\
        --server URL    ActivityWatch server (default http://127.0.0.1:5600)\n"
 }
 
@@ -198,13 +198,13 @@ fn run_watch(opts: &Opts) -> Result<(), String> {
 
     if let Some(path) = &cfg.loaded_from {
         eprintln!(
-            "[activity-tracker] watching Hyprland -> {} (config {})",
+            "[bitacora] watching Hyprland -> {} (config {})",
             server,
             path.display()
         );
     } else {
         eprintln!(
-            "[activity-tracker] watching Hyprland -> {} (default config)",
+            "[bitacora] watching Hyprland -> {} (default config)",
             server
         );
     }
@@ -236,7 +236,7 @@ fn run_watch(opts: &Opts) -> Result<(), String> {
         if hyprland.is_none() {
             hyprland = Hyprland::discover();
             if hyprland.is_none() && !logged_wait {
-                eprintln!("[activity-tracker] waiting for Hyprland IPC socket…");
+                eprintln!("[bitacora] waiting for Hyprland IPC socket…");
                 logged_wait = true;
             }
         }
@@ -267,7 +267,7 @@ fn run_watch(opts: &Opts) -> Result<(), String> {
                     window_bucket.update(&aw, data, Utc::now());
                 }
                 Err(e) => {
-                    eprintln!("[activity-tracker] {}", e);
+                    eprintln!("[bitacora] {}", e);
                 }
             }
         }
@@ -336,7 +336,7 @@ fn run_report(opts: &Opts) -> Result<(), String> {
     let buckets = aw.list_buckets().map_err(|e| {
         format!(
             "cannot reach ActivityWatch at {server}: {e}\n\
-             is aw-server running? try: systemctl --user status activity-tracker-server"
+             is aw-server running? try: systemctl --user status bitacora-server"
         )
     })?;
     let window_id = find_bucket(
@@ -373,7 +373,7 @@ fn run(args: &[String]) -> Result<(), String> {
         "watch" => run_watch(&opts),
         "report" => run_report(&opts),
         "version" | "--version" => {
-            println!("activity-tracker {}", env!("CARGO_PKG_VERSION"));
+            println!("bitacora {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         other => Err(format!("unknown command: {other}\n\n{}", help())),
@@ -389,7 +389,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("activity-tracker: {e}");
+            eprintln!("bitacora: {e}");
             ExitCode::from(2)
         }
     }

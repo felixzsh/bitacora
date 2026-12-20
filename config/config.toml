@@ -1,9 +1,9 @@
-# Activity Tracker configuration
-# Location: ~/.config/activity-tracker/config.toml
+# Bitacora configuration
+# Location: ~/.config/bitacora/config.toml
 #
 # `report` picks up changes immediately. Restart the watcher after changing
 # [general] values:
-#   systemctl --user restart activity-tracker-watcher.service
+#   systemctl --user restart bitacora-watcher.service
 
 [general]
 server = "http://127.0.0.1:5600"

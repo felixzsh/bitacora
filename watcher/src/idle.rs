@@ -146,6 +146,6 @@ pub fn run_afk(
         heartbeat_secs,
         &stop,
     ) {
-        eprintln!("[activity-tracker] idle detection unavailable: {e}");
+        eprintln!("[bitacora] idle detection unavailable: {e}");
     }
 }

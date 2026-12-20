@@ -1,4 +1,4 @@
-# Activity Tracker
+# Bitacora
 
 Plugin de Omarchy que muestra dónde se va tu tiempo, con **ActivityWatch** como
 motor de datos. Un watcher propio en Rust, muy liviano, observa la ventana
@@ -8,7 +8,7 @@ insights.
 
 ## Piezas
 
-- `watcher/` — binario Rust `activity-tracker`:
+- `watcher/` — binario Rust `bitacora`:
   - `watch`: consulta el socket IPC de Hyprland (sin `hyprctl`, sin tokio, sin
     polling de procesos) y envía heartbeats a `aw-server` en los buckets
     estándar `aw-watcher-window_<host>` (`currentwindow`) y
@@ -65,9 +65,9 @@ No instala paquetes automáticamente.
 ## Instalación
 
 ```bash
-omarchy plugin add https://github.com/<tu-usuario>/activity-tracker.git --enable
-~/.config/omarchy/plugins/felixzsh.activity-tracker/install.sh
-omarchy bar put felixzsh.activity-tracker --section right
+omarchy plugin add https://github.com/felixzsh/bitacora.git --enable
+~/.config/omarchy/plugins/felixzsh.bitacora/install.sh
+omarchy bar put felixzsh.bitacora --section right
 ```
 
 Si ya tenías el repo clonado, ejecuta `./install.sh` desde esta carpeta.
@@ -76,8 +76,8 @@ El instalador es idempotente; tras un `git pull`, vuelve a ejecutarlo.
 Comprueba que todo corre:
 
 ```bash
-systemctl --user status activity-tracker-watcher.service
-journalctl --user -u activity-tracker-watcher.service -f
+systemctl --user status bitacora-watcher.service
+journalctl --user -u bitacora-watcher.service -f
 curl -s http://127.0.0.1:5600/api/0/buckets/ | jq 'keys'
 ```
 
@@ -95,9 +95,9 @@ del tiempo enfocado.
 
 ## Configuración
 
-Archivo: `~/.config/activity-tracker/config.toml`. Los cambios de categorías se
+Archivo: `~/.config/bitacora/config.toml`. Los cambios de categorías se
 aplican al siguiente `report` (sin reiniciar nada); los de `[general]`
-requieren `systemctl --user restart activity-tracker-watcher.service`.
+requieren `systemctl --user restart bitacora-watcher.service`.
 
 ```toml
 [general]
@@ -149,7 +149,7 @@ Los patrones son regex de Rust; usa `(?i)` para ignorar mayúsculas.
 cd watcher && cargo test && cargo build --release
 node tests/format.test.js
 omarchy plugin validate .
-ACTIVITY_TRACKER_BIN="$PWD/tests/mock-report.sh" omarchy agent look plugin .
+BITACORA_BIN="$PWD/tests/mock-report.sh" omarchy agent look plugin .
 ```
 
 `tests/mock-report.sh` imprime un reporte de ejemplo para probar la UI sin
@@ -159,7 +159,7 @@ servidor.
 
 ```bash
 ./uninstall.sh          # quita watcher, unidades y binario; conserva config y datos
-./uninstall.sh --purge  # además borra ~/.config/activity-tracker
+./uninstall.sh --purge  # además borra ~/.config/bitacora
 ```
 
 `aw-server-rust` y la base de datos de ActivityWatch no se eliminan

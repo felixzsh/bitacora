@@ -1,9 +1,9 @@
 {
-  "tooltip.today": "Activity · %1 today",
+  "tooltip.today": "Bitacora · %1 today",
   "tooltip.current": "%1 (%2) · %3 today",
-  "tooltip.unavailable": "Activity Tracker",
-  "tooltip.error": "Activity Tracker · setup needed",
-  "panel.title": "Activity",
+  "tooltip.unavailable": "Bitacora",
+  "tooltip.error": "Bitacora · setup needed",
+  "panel.title": "Bitacora",
   "panel.today": "Today",
   "panel.categories": "By category",
   "panel.apps": "Top apps",

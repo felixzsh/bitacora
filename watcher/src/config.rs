@@ -126,7 +126,7 @@ pub struct Config {
 }
 
 pub fn default_config_path() -> PathBuf {
-    if let Ok(p) = std::env::var("ACTIVITY_TRACKER_CONFIG") {
+    if let Ok(p) = std::env::var("BITACORA_CONFIG") {
         if !p.trim().is_empty() {
             return PathBuf::from(p);
         }
@@ -141,7 +141,7 @@ pub fn default_config_path() -> PathBuf {
                 .map(|h| PathBuf::from(h).join(".config"))
         })
         .unwrap_or_else(|| PathBuf::from("."));
-    base.join("activity-tracker").join("config.toml")
+    base.join("bitacora").join("config.toml")
 }
 
 fn compile_category(

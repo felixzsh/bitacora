@@ -2,8 +2,8 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Shared service for the Activity Tracker plugin: runs `activity-tracker
-// report` on a timer, keeps the parsed JSON and exposes it to the bar widget.
+// Shared service for the Bitacora plugin: runs `bitacora report` on a timer,
+// keeps the parsed JSON and exposes it to the bar widget.
 Item {
     id: root
 
@@ -16,16 +16,16 @@ Item {
 
     readonly property string home: Quickshell.env("HOME")
     readonly property string binPath: {
-        var custom = Quickshell.env("ACTIVITY_TRACKER_BIN")
+        var custom = Quickshell.env("BITACORA_BIN")
         return custom && custom.length > 0
             ? custom
-            : root.home + "/.local/bin/activity-tracker"
+            : root.home + "/.local/bin/bitacora"
     }
     readonly property string configPath: {
-        var custom = Quickshell.env("ACTIVITY_TRACKER_CONFIG")
+        var custom = Quickshell.env("BITACORA_CONFIG")
         return custom && custom.length > 0
             ? custom
-            : root.home + "/.config/activity-tracker/config.toml"
+            : root.home + "/.config/bitacora/config.toml"
     }
 
     property var report: null
@@ -96,7 +96,7 @@ Item {
                 var msg = root.stderrText.trim()
                 root.error = msg.length > 0
                     ? msg
-                    : "activity-tracker exited with " + exitCode
+                    : "bitacora exited with " + exitCode
             }
         }
     }

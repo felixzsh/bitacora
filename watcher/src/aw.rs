@@ -307,7 +307,7 @@ impl AwBucket {
             .last_log
             .map_or(true, |t| now.duration_since(t) >= Duration::from_secs(30));
         if should_log {
-            eprintln!("[activity-tracker] {}: {}", self.id, err);
+            eprintln!("[bitacora] {}: {}", self.id, err);
             self.last_log = Some(now);
         }
     }

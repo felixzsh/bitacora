@@ -5,11 +5,11 @@ import qs.Commons as Commons
 import qs.Ui
 import "js/Format.js" as Format
 
-// Bar widget + popup panel for Activity Tracker.
+// Bar widget + popup panel for Bitacora.
 // All aggregation happens in the Rust helper; this file only renders data.
 BarWidget {
     id: root
-    moduleName: "felixzsh.activity-tracker"
+    moduleName: "felixzsh.bitacora"
 
     readonly property var service: bar && bar.shell
         ? bar.shell.serviceFor(root.moduleName)
@@ -134,7 +134,7 @@ BarWidget {
     function installCommand() {
         var dir = root.pluginDir()
         if (!dir || dir.charAt(0) !== "/")
-            dir = "~/.config/omarchy/plugins/felixzsh.activity-tracker"
+            dir = "~/.config/omarchy/plugins/felixzsh.bitacora"
         return dir + "/install.sh"
     }
 
