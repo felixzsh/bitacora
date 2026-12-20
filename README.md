@@ -90,3 +90,15 @@ omarchy plugin remove felixzsh.bitacora
 
 `uninstall.sh --purge` also removes `~/.config/bitacora`. ActivityWatch and its
 data are left untouched.
+
+## Development
+
+The repo ships a rich sample report in `tests/fixtures/report.json`. Mock mode
+is only available when the installed plugin points to a local checkout (not a
+GitHub install):
+
+```bash
+./dev/mock.sh on      # panel shows the sample data
+./dev/mock.sh off     # back to real ActivityWatch data
+./dev/mock.sh status  # check mode and plugin origin
+```

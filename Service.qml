@@ -27,6 +27,9 @@ Item {
             ? custom
             : root.home + "/.config/bitacora/config.toml"
     }
+    // Written by dev/mock.sh on local installs; read on every refresh.
+    readonly property string mockPath: root.home
+        + "/.config/bitacora/mock-report.json"
 
     property var report: null
     property bool loading: false
@@ -49,10 +52,12 @@ Item {
         root.stdoutText = ""
         root.stderrText = ""
         // Go through /bin/sh so a missing binary exits with a normal error
-        // instead of leaving QML's Process stuck in loading.
+        // instead of leaving QML's Process stuck in loading. If the local
+        // mock report exists, print it instead of running the watcher.
         proc.command = [
-            "/bin/sh", "-c", "exec \"$1\" report --config \"$2\"",
-            "bitacora", root.binPath, root.configPath
+            "/bin/sh", "-c",
+            'if [ -f "$3" ]; then cat "$3"; else exec "$1" report --config "$2"; fi',
+            "bitacora", root.binPath, root.configPath, root.mockPath
         ]
         proc.running = true
     }

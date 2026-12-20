@@ -19,39 +19,44 @@
   },
   "afk": false,
   "today": {
-    "total_seconds": 17100.0,
+    "total_seconds": 16500.0,
     "afk_seconds": 1260.0,
     "categories": [
-      { "id": "development", "label": "Development", "color": "#7aa2f7", "seconds": 12000.0 },
+      { "id": "development", "label": "Development", "color": "#7aa2f7", "seconds": 10800.0 },
       { "id": "communication", "label": "Communication", "color": "#9ece6a", "seconds": 2700.0 },
       { "id": "browsing", "label": "Browsing", "color": "#7dcfff", "seconds": 1800.0 },
-      { "id": "media", "label": "Media", "color": "#bb9af7", "seconds": 600.0 }
+      { "id": "media", "label": "Media", "color": "#bb9af7", "seconds": 1200.0 }
     ],
     "apps": [
-      { "app": "herdr-app", "seconds": 7200.0, "category": "development", "label": "Development", "color": "#7aa2f7" },
-      { "app": "code", "seconds": 4800.0, "category": "development", "label": "Development", "color": "#7aa2f7" },
-      { "app": "slack", "seconds": 2700.0, "category": "communication", "label": "Communication", "color": "#9ece6a" },
+      { "app": "herdr-app", "seconds": 6600.0, "category": "development", "label": "Development", "color": "#7aa2f7" },
+      { "app": "code", "seconds": 3600.0, "category": "development", "label": "Development", "color": "#7aa2f7" },
       { "app": "zen-browser", "seconds": 1800.0, "category": "browsing", "label": "Browsing", "color": "#7dcfff" },
-      { "app": "spotify", "seconds": 600.0, "category": "media", "label": "Media", "color": "#bb9af7" }
+      { "app": "slack", "seconds": 1800.0, "category": "communication", "label": "Communication", "color": "#9ece6a" },
+      { "app": "spotify", "seconds": 1200.0, "category": "media", "label": "Media", "color": "#bb9af7" },
+      { "app": "telegram", "seconds": 900.0, "category": "communication", "label": "Communication", "color": "#9ece6a" },
+      { "app": "obsidian", "seconds": 600.0, "category": "development", "label": "Development", "color": "#7aa2f7" }
     ],
     "segments": [
-      { "start_ms": 1797778800000, "end_ms": 1797780900000, "app": "herdr-app", "category": "development" },
-      { "start_ms": 1797780900000, "end_ms": 1797783600000, "app": "code", "category": "development" },
-      { "start_ms": 1797784200000, "end_ms": 1797789000000, "app": "herdr-app", "category": "development" },
-      { "start_ms": 1797789000000, "end_ms": 1797790500000, "app": "slack", "category": "communication" },
-      { "start_ms": 1797791400000, "end_ms": 1797792300000, "app": "zen-browser", "category": "browsing" },
-      { "start_ms": 1797792300000, "end_ms": 1797793200000, "app": "code", "category": "development" },
-      { "start_ms": 1797793800000, "end_ms": 1797796800000, "app": "herdr-app", "category": "development" },
-      { "start_ms": 1797796800000, "end_ms": 1797798600000, "app": "herdr-app", "category": "development" },
-      { "start_ms": 1797798900000, "end_ms": 1797799500000, "app": "spotify", "category": "media" }
+      { "start_ms": 1797777000000, "end_ms": 1797779700000, "app": "herdr-app", "category": "development" },
+      { "start_ms": 1797779700000, "end_ms": 1797781500000, "app": "code", "category": "development" },
+      { "start_ms": 1797781800000, "end_ms": 1797784200000, "app": "herdr-app", "category": "development" },
+      { "start_ms": 1797784200000, "end_ms": 1797784800000, "app": "obsidian", "category": "development" },
+      { "start_ms": 1797784800000, "end_ms": 1797786600000, "app": "code", "category": "development" },
+      { "start_ms": 1797787200000, "end_ms": 1797788700000, "app": "herdr-app", "category": "development" },
+      { "start_ms": 1797788700000, "end_ms": 1797789900000, "app": "zen-browser", "category": "browsing" },
+      { "start_ms": 1797789900000, "end_ms": 1797790800000, "app": "slack", "category": "communication" },
+      { "start_ms": 1797792600000, "end_ms": 1797793200000, "app": "zen-browser", "category": "browsing" },
+      { "start_ms": 1797793200000, "end_ms": 1797794100000, "app": "telegram", "category": "communication" },
+      { "start_ms": 1797794400000, "end_ms": 1797795300000, "app": "slack", "category": "communication" },
+      { "start_ms": 1797796200000, "end_ms": 1797797400000, "app": "spotify", "category": "media" }
     ],
-    "hours": [0, 0, 0, 0, 0, 0, 0, 0, 0, 2100, 4800, 0, 2700, 1800, 5100, 600, 0, 0, 0, 0, 0, 0, 0, 0],
-    "longest_session_seconds": 7200.0,
+    "hours": [0, 0, 0, 0, 0, 0, 0, 0, 1800, 3300, 3600, 3000, 1800, 2400, 600, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    "longest_session_seconds": 2700.0,
     "longest_session_app": "herdr-app",
-    "switches": 12,
-    "peak_hour": 14,
-    "first_active_ms": 1797778800000,
-    "last_active_ms": 1797799500000
+    "switches": 11,
+    "peak_hour": 10,
+    "first_active_ms": 1797777000000,
+    "last_active_ms": 1797797400000
   },
   "week": {
     "start": "2026-12-14",
@@ -62,15 +67,15 @@
       { "date": "2026-12-17", "weekday": 4, "total_seconds": 0.0, "category": "other", "label": "Other", "color": "#8a8a8a", "is_today": false },
       { "date": "2026-12-18", "weekday": 5, "total_seconds": 17100.0, "category": "development", "label": "Development", "color": "#7aa2f7", "is_today": false },
       { "date": "2026-12-19", "weekday": 6, "total_seconds": 6300.0, "category": "browsing", "label": "Browsing", "color": "#7dcfff", "is_today": false },
-      { "date": "2026-12-20", "weekday": 7, "total_seconds": 17100.0, "category": "development", "label": "Development", "color": "#7aa2f7", "is_today": true }
+      { "date": "2026-12-20", "weekday": 7, "total_seconds": 16500.0, "category": "development", "label": "Development", "color": "#7aa2f7", "is_today": true }
     ],
-    "total_seconds": 83700.0,
-    "avg_seconds": 11957.1,
+    "total_seconds": 83100.0,
+    "avg_seconds": 11871.4,
     "categories": [
-      { "id": "development", "label": "Development", "color": "#7aa2f7", "seconds": 58500.0 },
+      { "id": "development", "label": "Development", "color": "#7aa2f7", "seconds": 57300.0 },
       { "id": "communication", "label": "Communication", "color": "#9ece6a", "seconds": 9000.0 },
       { "id": "browsing", "label": "Browsing", "color": "#7dcfff", "seconds": 9000.0 },
-      { "id": "media", "label": "Media", "color": "#bb9af7", "seconds": 7200.0 }
+      { "id": "media", "label": "Media", "color": "#bb9af7", "seconds": 7800.0 }
     ]
   }
 }
