@@ -30,6 +30,14 @@ if [[ -z "$SERVER_BIN" ]]; then
   SERVER_BIN="$(command -v aw-server-rust || command -v aw-server || true)"
 fi
 if [[ -z "$SERVER_BIN" ]]; then
+  for candidate in "$BIN_DIR/aw-server" "$BIN_DIR/aw-server-rust"; do
+    if [[ -x "$candidate" ]]; then
+      SERVER_BIN="$candidate"
+      break
+    fi
+  done
+fi
+if [[ -z "$SERVER_BIN" ]]; then
   helper="$(command -v yay || command -v paru || true)"
   if [[ -n "$helper" ]]; then
     say "aw-server-rust not found; installing aw-server-rust-git with ${helper##*/}"

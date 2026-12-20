@@ -26,9 +26,40 @@ insights.
 
 - Omarchy con Hyprland.
 - Rust (`cargo`) para compilar el watcher.
-- `aw-server-rust` para almacenar los datos. `install.sh` intenta instalarlo con
-  `yay`/`paru` (`aw-server-rust-git`); también puedes instalarlo antes o pasar
-  `AW_SERVER_BIN=/ruta/a/aw-server`.
+- `aw-server-rust` para almacenar los datos. Solo hace falta el servidor: no
+  necesitas `aw-qt`, la WebUI ni los watchers de Python (nuestra UI los
+  sustituye). Si ya hay algo respondiendo en `http://127.0.0.1:5600/api/0/info`,
+  el instalador lo reutiliza.
+
+### Instalar `aw-server-rust` antes (recomendado)
+
+Opción A — compilar solo el servidor, sin WebUI ni `npm` (más rápido):
+
+```bash
+git clone --depth 1 https://github.com/ActivityWatch/aw-server-rust.git
+cd aw-server-rust
+ cargo build --release --bin aw-server
+ install -Dm755 target/release/aw-server ~/.local/bin/aw-server
+```
+
+El aviso `compiling without webui` es esperado y no afecta: este plugin no usa
+la WebUI de ActivityWatch.
+
+Opción B — paquete AUR (compila también la WebUI, tarda bastante más):
+
+```bash
+yay -S aw-server-rust-git
+```
+
+Si no está en el `PATH`, apunta al binario al ejecutar el instalador:
+
+```bash
+AW_SERVER_BIN="$HOME/.local/bin/aw-server" ./install.sh
+```
+
+Si no lo instalas tú, `install.sh` busca `aw-server` / `aw-server-rust` en el
+`PATH` y en `~/.local/bin`, y como último recurso intenta instalar
+`aw-server-rust-git` con `yay`/`paru`.
 
 ## Instalación
 
