@@ -46,8 +46,8 @@ struct RawFallback {
 impl Default for RawFallback {
     fn default() -> Self {
         Self {
-            id: "other".into(),
-            label: "Other".into(),
+            id: "uncategorized".into(),
+            label: "Uncategorized".into(),
             color: "#8a8a8a".into(),
         }
     }
@@ -253,8 +253,8 @@ mod tests {
 [general]
 heartbeat_seconds = 10
 [fallback]
-id = "other"
-label = "Other"
+id = "uncategorized"
+label = "Uncategorized"
 color = "#999999"
 
 [[category]]
@@ -291,7 +291,7 @@ match_apps = ["^lock$"]
     fn falls_back_when_nothing_matches() {
         let c = cfg();
         let i = c.categories.classify("unknown", "nothing");
-        assert_eq!(c.categories.info(i).0, "other");
+        assert_eq!(c.categories.info(i).0, "uncategorized");
         assert!(!c.categories.info(i).3);
     }
 

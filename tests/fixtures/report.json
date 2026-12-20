@@ -64,7 +64,7 @@
       { "date": "2026-12-14", "weekday": 1, "total_seconds": 14400.0, "category": "development", "label": "Development", "color": "#7aa2f7", "is_today": false },
       { "date": "2026-12-15", "weekday": 2, "total_seconds": 19800.0, "category": "development", "label": "Development", "color": "#7aa2f7", "is_today": false },
       { "date": "2026-12-16", "weekday": 3, "total_seconds": 9000.0, "category": "communication", "label": "Communication", "color": "#9ece6a", "is_today": false },
-      { "date": "2026-12-17", "weekday": 4, "total_seconds": 0.0, "category": "other", "label": "Other", "color": "#8a8a8a", "is_today": false },
+      { "date": "2026-12-17", "weekday": 4, "total_seconds": 0.0, "category": "uncategorized", "label": "Uncategorized", "color": "#8a8a8a", "is_today": false },
       { "date": "2026-12-18", "weekday": 5, "total_seconds": 17100.0, "category": "development", "label": "Development", "color": "#7aa2f7", "is_today": false },
       { "date": "2026-12-19", "weekday": 6, "total_seconds": 6300.0, "category": "browsing", "label": "Browsing", "color": "#7dcfff", "is_today": false },
       { "date": "2026-12-20", "weekday": 7, "total_seconds": 16500.0, "category": "development", "label": "Development", "color": "#7aa2f7", "is_today": true }

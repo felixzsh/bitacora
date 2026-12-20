@@ -1045,8 +1045,8 @@ heartbeat_seconds = 20
 idle_seconds = 180
 
 [fallback]
-id = "other"
-label = "Other"
+id = "uncategorized"
+label = "Uncategorized"
 color = "#8a8a8a"
 
 [[category]]
