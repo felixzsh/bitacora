@@ -1399,6 +1399,29 @@ BarWidget {
                                     font.pixelSize: Style.font.caption
                                 }
                             }
+
+                            HoverHandler {
+                                id: rowHover
+                            }
+                            TextMetrics {
+                                id: rowTitleMetrics
+                                font.family: Style.font.family
+                                font.pixelSize: Style.font.bodySmall
+                                text: String(modelData.app || "")
+                            }
+                            PanelToolTip {
+                                id: rowTooltip
+                                visible: rowHover.hovered
+                                    && String(modelData.app || "").length > 0
+                                delay: 300
+                                width: Math.min(Style.space(320),
+                                    Math.max(Style.space(90),
+                                        rowTitleMetrics.advanceWidth
+                                            + Style.space(24)))
+                                x: parent.width - width
+                                y: -height - Style.space(4)
+                                text: String(modelData.app || "")
+                            }
                         }
                     }
                 }
