@@ -13,21 +13,25 @@ from pathlib import Path
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "report.json"
 
 APPS = [
-    ("herdr-app", "development", "Development", "#7aa2f7"),
-    ("code", "development", "Development", "#7aa2f7"),
-    ("obsidian", "development", "Development", "#7aa2f7"),
-    ("foot", "development", "Development", "#7aa2f7"),
-    ("zen-browser", "browsing", "Browsing", "#7dcfff"),
-    ("slack", "communication", "Communication", "#9ece6a"),
-    ("telegram", "communication", "Communication", "#9ece6a"),
-    ("spotify", "media", "Media", "#bb9af7"),
-    ("mpv", "media", "Media", "#bb9af7"),
+    ("herdr-app", "AI>Coding Agents", "AI>Coding Agents", "#bb9af7"),
+    ("code", "Development>Code", "Development>Code", "#7aa2f7"),
+    ("obsidian", "Knowledge>Notes & Docs", "Knowledge>Notes & Docs", "#e0af68"),
+    ("foot", "Development>Terminals", "Development>Terminals", "#7aa2f7"),
+    ("zen-browser", "Browsing>General Web", "Browsing>General Web", "#7dcfff"),
+    ("slack", "Communication>Messaging", "Communication>Messaging", "#73daca"),
+    ("telegram", "Communication>Messaging", "Communication>Messaging", "#73daca"),
+    ("spotify", "Media>Music", "Media>Music", "#f7768e"),
+    ("mpv", "Media>Video & Anime", "Media>Video & Anime", "#f7768e"),
 ]
 CATEGORY_META = {
-    "development": ("Development", "#7aa2f7"),
-    "browsing": ("Browsing", "#7dcfff"),
-    "communication": ("Communication", "#9ece6a"),
-    "media": ("Media", "#bb9af7"),
+    "AI>Coding Agents": ("AI>Coding Agents", "#bb9af7"),
+    "Development>Code": ("Development>Code", "#7aa2f7"),
+    "Development>Terminals": ("Development>Terminals", "#7aa2f7"),
+    "Knowledge>Notes & Docs": ("Knowledge>Notes & Docs", "#e0af68"),
+    "Browsing>General Web": ("Browsing>General Web", "#7dcfff"),
+    "Communication>Messaging": ("Communication>Messaging", "#73daca"),
+    "Media>Music": ("Media>Music", "#f7768e"),
+    "Media>Video & Anime": ("Media>Video & Anime", "#f7768e"),
 }
 
 

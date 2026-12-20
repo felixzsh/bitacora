@@ -38,8 +38,10 @@ for the ActivityWatch server.
 - Right click: toggle icon-only mode
 - In the panel: **Day | Week | Month** and the arrows pick the chart range;
   click a bar to filter categories, apps and insights to that hour/day, click
-  it again to clear the filter; click a ring slice to filter Top apps to that
-  category (click again to clear)
+  it again to clear the filter. The sunburst shows parent categories in its
+  inner ring and children in the outer ring; click a parent to filter Top apps
+  to all its children, or click a child to filter that child (click again to
+  clear)
 - Gear button (top-right of **By category**): switches the whole panel to a
   visual category editor for ActivityWatch's real categories. It supports
   multiple category sets, parent + child categories (two levels), regex rules

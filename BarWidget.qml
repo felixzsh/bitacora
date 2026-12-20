@@ -5,6 +5,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "js/Format.js" as Format
+import "js/Sunburst.js" as Sunburst
 
 // Bar widget + popup panel for Bitacora.
 // All aggregation happens in the Rust helper; this file only renders data.
@@ -78,7 +79,7 @@ BarWidget {
     property var previewReport: null
     readonly property var today: root.report && root.report.today
         ? root.report.today : null
-    // Set by clicking a ring slice; filters Top apps only.
+    // Set by clicking a sunburst arc; filters Top apps only.
     property string categoryFilter: ""
     readonly property var selection: root.service ? root.service.selection : null
     readonly property var stats: root.selection ? root.selection : root.today
@@ -133,42 +134,20 @@ BarWidget {
                 return i
         return -1
     }
-    readonly property real ringSize: Style.space(132)
-    readonly property real ringThickness: Style.space(18)
-    readonly property var categorySlices: {
-        var list = root.categories || []
-        var total = 0
-        for (var i = 0; i < list.length; ++i)
-            total += Math.max(0, Number(list[i].seconds) || 0)
-        if (total <= 0)
-            return []
-        var out = []
-        var acc = 0
-        for (var j = 0; j < list.length; ++j) {
-            var secs = Math.max(0, Number(list[j].seconds) || 0)
-            if (secs <= 0)
-                continue
-            var start = acc / total
-            acc += secs
-            out.push({
-                id: list[j].id,
-                label: Format.safeText(list[j].label || list[j].id, 28),
-                color: root.colorFor(list[j].color, Commons.Color.accent),
-                seconds: secs,
-                startFrac: start,
-                endFrac: acc / total
-            })
-        }
-        return out
-    }
+    readonly property real ringSize: Style.space(150)
+    readonly property real ringOuterThickness: Style.space(15)
+    readonly property real ringInnerThickness: Style.space(17)
+    readonly property real ringGap: Style.space(3)
+    readonly property var sunburstModel: Sunburst.build(
+        root.categories, Commons.Color.accent)
+    readonly property var sunburstParents: root.sunburstModel.parents
+    readonly property bool sunburstVisible: root.statsTotal > 0
+        && root.sunburstParents.length > 0
     readonly property string activeCategory: {
         if (!root.categoryFilter)
             return ""
-        var slices = root.categorySlices
-        for (var i = 0; i < slices.length; ++i)
-            if (slices[i].id === root.categoryFilter)
-                return root.categoryFilter
-        return ""
+        return Sunburst.find(root.sunburstModel, root.categoryFilter)
+            ? root.categoryFilter : ""
     }
     readonly property var filteredApps: {
         var list = root.apps || []
@@ -183,12 +162,10 @@ BarWidget {
             var by = app.by_category
             if (by && by.length) {
                 for (var j = 0; j < by.length; ++j) {
-                    if (by[j].id === cat) {
-                        secs = Number(by[j].seconds) || 0
-                        break
-                    }
+                    if (Sunburst.matchesFilter(by[j].id, cat))
+                        secs += Number(by[j].seconds) || 0
                 }
-            } else if (app.category === cat) {
+            } else if (Sunburst.matchesFilter(app.category, cat)) {
                 secs = Number(app.seconds) || 0
             }
             if (secs > 0) {
@@ -270,13 +247,13 @@ BarWidget {
         return (Number(bar.seconds) || 0) > 0 ? 0.52 : 0.22
     }
 
-    function ringTooltipText(slice) {
-        if (!slice)
+    function sunburstTooltipText(arc) {
+        if (!arc)
             return ""
         var pct = root.statsTotal > 0
-            ? Math.round(slice.seconds / root.statsTotal * 100) : 0
-        return slice.label + "\n" + root.fmtDuration(slice.seconds)
-            + " · " + root.fmtNum(pct) + "%"
+            ? Math.round(arc.seconds / root.statsTotal * 100) : 0
+        return Format.safeText(arc.label, 48) + "\n"
+            + root.fmtDuration(arc.seconds) + " · " + root.fmtNum(pct) + "%"
     }
 
     function chartTooltipText(bar, index) {
@@ -357,55 +334,54 @@ BarWidget {
     }
 
     function categoryMeta(id) {
-        var list = root.categories || []
-        for (var i = 0; i < list.length; ++i) {
-            if (list[i].id === id) {
-                return {
-                    label: String(list[i].label || list[i].id),
-                    color: root.colorFor(list[i].color, Commons.Color.accent)
-                }
+        var arc = Sunburst.find(root.sunburstModel, id)
+        if (arc) {
+            return {
+                label: String(arc.label || id),
+                color: root.colorFor(arc.color, Commons.Color.accent)
             }
         }
         return { label: String(id || ""), color: Commons.Color.accent }
     }
 
-    function ringSliceAt(mx, my) {
-        var list = root.categorySlices
-        if (!list || list.length === 0)
-            return -1
-        var cx = root.ringSize / 2
-        var cy = root.ringSize / 2
-        var dx = mx - cx
-        var dy = my - cy
+    function sunburstGeometry(w, h) {
+        var outerR = Math.min(w, h) / 2 - 1
+        var childInnerR = outerR - root.ringOuterThickness
+        var parentOuterR = childInnerR - root.ringGap
+        var parentInnerR = parentOuterR - root.ringInnerThickness
+        return {
+            outerR: outerR,
+            childInnerR: childInnerR,
+            parentOuterR: parentOuterR,
+            parentInnerR: parentInnerR
+        }
+    }
+
+    function sunburstArcAt(mx, my, w, h) {
+        var model = root.sunburstModel
+        if (!model || !model.parents || model.parents.length === 0)
+            return null
+        var dx = mx - w / 2
+        var dy = my - h / 2
         var dist = Math.sqrt(dx * dx + dy * dy)
-        var ro = root.ringSize / 2 - 1
-        var ri = ro - root.ringThickness
-        if (dist < ri || dist > ro)
-            return -1
+        var g = root.sunburstGeometry(w, h)
+        var kind = ""
+        if (dist >= g.parentInnerR && dist <= g.parentOuterR)
+            kind = "parent"
+        else if (dist >= g.childInnerR && dist <= g.outerR)
+            kind = "child"
+        else
+            return null
         var ang = Math.atan2(dy, dx) + Math.PI / 2
         if (ang < 0)
             ang += Math.PI * 2
-        var frac = ang / (Math.PI * 2)
-        for (var i = 0; i < list.length; ++i) {
-            if (frac >= list[i].startFrac && frac <= list[i].endFrac)
-                return i
-        }
-        return -1
+        return Sunburst.arcAt(model, ang / (Math.PI * 2), kind)
     }
 
-    function toggleCategoryFilter(index) {
-        if (index < 0 || index >= root.categorySlices.length)
+    function toggleCategoryFilter(id) {
+        if (!id)
             return
-        var id = root.categorySlices[index].id
         root.categoryFilter = root.activeCategory === id ? "" : id
-    }
-
-    function categoryColor(id) {
-        var list = root.categories || []
-        for (var i = 0; i < list.length; ++i)
-            if (list[i].id === id)
-                return root.colorFor(list[i].color, Commons.Color.accent)
-        return Commons.Color.accent
     }
 
     function pluginDir() {
@@ -956,8 +932,7 @@ BarWidget {
 
                 Item {
                     id: vizRow
-                    visible: root.statsTotal > 0
-                        && root.categorySlices.length > 0
+                    visible: root.sunburstVisible
                     width: parent.width
                     readonly property real gap: Style.space(12)
                     readonly property real columnWidth: (width - gap) / 2
@@ -1031,71 +1006,216 @@ BarWidget {
                     }
 
                     Item {
-                        id: ringSlot
+                        id: sunburstSlot
                         x: 0
                         y: titlesRow.height + Style.space(6)
                         width: vizRow.columnWidth
                         height: root.ringSize
 
                         Item {
-                            id: ringItem
+                            id: sunburstItem
                             anchors.centerIn: parent
                             width: root.ringSize
                             height: root.ringSize
 
                             Canvas {
-                                id: ringCanvas
+                                id: sunburstCanvas
                                 anchors.fill: parent
-                                property var slices: root.categorySlices
-                                property int hovered: ringMouse.hoveredIndex
-                                property string selected: root.activeCategory
+                                property var model: root.sunburstModel
+                                property string hoveredKind: sunburstMouse.hoveredArc
+                                    ? String(sunburstMouse.hoveredArc.kind) : ""
+                                property string hoveredId: sunburstMouse.hoveredArc
+                                    ? String(sunburstMouse.hoveredArc.id) : ""
+                                property string hoveredParentId:
+                                    sunburstMouse.hoveredArc
+                                        ? String(sunburstMouse.hoveredArc.parentId)
+                                        : ""
+                                property string selectedId: root.activeCategory
                                 property color track: root.trackColor
-                                onSlicesChanged: requestPaint()
-                                onHoveredChanged: requestPaint()
-                                onSelectedChanged: requestPaint()
+                                onModelChanged: {
+                                    if (sunburstMouse)
+                                        sunburstMouse.hoveredArc = null
+                                    requestPaint()
+                                }
+                                onHoveredKindChanged: requestPaint()
+                                onHoveredIdChanged: requestPaint()
+                                onHoveredParentIdChanged: requestPaint()
+                                onSelectedIdChanged: requestPaint()
                                 onTrackChanged: requestPaint()
                                 onWidthChanged: requestPaint()
+                                onHeightChanged: requestPaint()
                                 onPaint: {
                                     var ctx = getContext("2d")
                                     ctx.clearRect(0, 0, width, height)
+                                    var parents = model && model.parents
+                                        ? model.parents : []
+                                    if (parents.length === 0) {
+                                        ctx.globalAlpha = 1.0
+                                        return
+                                    }
                                     var cx = width / 2
                                     var cy = height / 2
-                                    var ro = Math.min(width, height) / 2 - 1
-                                    var ri = ro - root.ringThickness
-                                    ctx.beginPath()
-                                    ctx.arc(cx, cy, (ro + ri) / 2, 0, Math.PI * 2)
-                                    ctx.lineWidth = root.ringThickness
-                                    ctx.strokeStyle = track
-                                    ctx.stroke()
-                                    var list = slices || []
-                                    var selectedId = selected || ""
-                                    var gap = list.length > 1 ? 0.03 : 0
-                                    for (var i = 0; i < list.length; ++i) {
-                                        var s = list[i]
-                                        var a0 = s.startFrac * Math.PI * 2
-                                            - Math.PI / 2 + gap / 2
-                                        var a1 = s.endFrac * Math.PI * 2
-                                            - Math.PI / 2 - gap / 2
-                                        if (a1 <= a0)
+                                    var g = root.sunburstGeometry(width, height)
+                                    var tau = Math.PI * 2
+                                    function trackBand(r0, r1) {
+                                        if (r1 <= r0) return
+                                        ctx.beginPath()
+                                        ctx.arc(cx, cy, (r0 + r1) / 2,
+                                            0, tau)
+                                        ctx.lineWidth = r1 - r0
+                                        ctx.strokeStyle = track
+                                        ctx.stroke()
+                                    }
+                                    trackBand(g.parentInnerR, g.parentOuterR)
+                                    trackBand(g.childInnerR, g.outerR)
+                                    var focusKind = hoveredKind
+                                    var focusId = hoveredId
+                                    var focusParentId = hoveredParentId
+                                    var selKind = ""
+                                    var selParentId = ""
+                                    if (selectedId.length > 0) {
+                                        for (var s = 0;
+                                                s < parents.length; ++s) {
+                                            var sp = parents[s]
+                                            if (sp.id === selectedId) {
+                                                selKind = "parent"
+                                                selParentId = sp.id
+                                                break
+                                            }
+                                            var sk = sp.children || []
+                                            for (var skm = 0;
+                                                    skm < sk.length; ++skm) {
+                                                if (sk[skm].id
+                                                        === selectedId) {
+                                                    selKind = "child"
+                                                    selParentId = sp.id
+                                                    break
+                                                }
+                                            }
+                                            if (selKind.length > 0)
+                                                break
+                                        }
+                                    }
+                                    if (focusKind.length === 0) {
+                                        focusKind = selKind
+                                        focusId = selectedId
+                                        focusParentId = selParentId
+                                    }
+                                    function alphaFor(kind, id, parentId) {
+                                        if (focusKind.length === 0)
+                                            return kind === "child" ? 0.68 : 1.0
+                                        if (focusKind === "parent") {
+                                            return (kind === "parent"
+                                                ? id === focusId
+                                                : parentId === focusId)
+                                                ? 1.0 : 0.24
+                                        }
+                                        if (focusKind === "child") {
+                                            return (kind === "parent"
+                                                ? id === focusParentId
+                                                : id === focusId)
+                                                ? 1.0 : 0.24
+                                        }
+                                        return 1.0
+                                    }
+                                    var parentGap = parents.length > 1
+                                        ? 0.025 : 0
+                                    var i
+                                    for (i = 0; i < parents.length; ++i) {
+                                        var p = parents[i]
+                                        var pa0 = p.startFrac * tau
+                                            - Math.PI / 2 + parentGap / 2
+                                        var pa1 = p.endFrac * tau
+                                            - Math.PI / 2 - parentGap / 2
+                                        if (pa1 <= pa0)
                                             continue
                                         ctx.beginPath()
-                                        ctx.arc(cx, cy, ro - 1, a0, a1, false)
-                                        ctx.arc(cx, cy, ri + 1, a1, a0, true)
+                                        ctx.arc(cx, cy, g.parentOuterR,
+                                            pa0, pa1, false)
+                                        ctx.arc(cx, cy, g.parentInnerR,
+                                            pa1, pa0, true)
                                         ctx.closePath()
-                                        var alpha = 1.0
-                                        if (hovered >= 0)
-                                            alpha = hovered === i ? 1.0 : 0.32
-                                        else if (selectedId.length > 0)
-                                            alpha = s.id === selectedId ? 1.0 : 0.32
-                                        ctx.globalAlpha = alpha
-                                        ctx.fillStyle = s.color
+                                        ctx.globalAlpha = alphaFor("parent",
+                                            p.id, p.id)
+                                        ctx.fillStyle = p.color
                                         ctx.fill()
-                                        if (hovered < 0 && selectedId.length > 0
-                                                && s.id === selectedId) {
-                                            ctx.globalAlpha = 0.9
-                                            ctx.lineWidth = 1.5
-                                            ctx.strokeStyle = root.textColor
-                                            ctx.stroke()
+                                    }
+                                    for (i = 0; i < parents.length; ++i) {
+                                        var kids = parents[i].children || []
+                                        var childGap = kids.length > 1
+                                            ? 0.018 : 0
+                                        for (var j = 0;
+                                                j < kids.length; ++j) {
+                                            var c = kids[j]
+                                            var ca0 = c.startFrac * tau
+                                                - Math.PI / 2 + childGap / 2
+                                            var ca1 = c.endFrac * tau
+                                                - Math.PI / 2 - childGap / 2
+                                            if (ca1 <= ca0)
+                                                continue
+                                            ctx.beginPath()
+                                            ctx.arc(cx, cy, g.outerR,
+                                                ca0, ca1, false)
+                                            ctx.arc(cx, cy, g.childInnerR,
+                                                ca1, ca0, true)
+                                            ctx.closePath()
+                                            ctx.globalAlpha = alphaFor(
+                                                "child", c.id, c.parentId)
+                                            ctx.fillStyle = c.color
+                                            ctx.fill()
+                                        }
+                                    }
+                                    if (selKind.length > 0) {
+                                        ctx.globalAlpha = 0.9
+                                        ctx.lineWidth = 1.5
+                                        ctx.strokeStyle = root.textColor
+                                        for (i = 0;
+                                                i < parents.length; ++i) {
+                                            var op = parents[i]
+                                            if (selKind === "parent"
+                                                    && op.id
+                                                        === selectedId) {
+                                                var oa0 = op.startFrac * tau
+                                                    - Math.PI / 2
+                                                    + parentGap / 2
+                                                var oa1 = op.endFrac * tau
+                                                    - Math.PI / 2
+                                                    - parentGap / 2
+                                                ctx.beginPath()
+                                                ctx.arc(cx, cy,
+                                                    g.parentOuterR,
+                                                    oa0, oa1, false)
+                                                ctx.arc(cx, cy,
+                                                    g.parentInnerR,
+                                                    oa1, oa0, true)
+                                                ctx.closePath()
+                                                ctx.stroke()
+                                            }
+                                            var ok = op.children || []
+                                            var ogap = ok.length > 1
+                                                ? 0.018 : 0
+                                            for (var oi = 0;
+                                                    oi < ok.length; ++oi) {
+                                                var oc = ok[oi]
+                                                if (selKind !== "child"
+                                                        || oc.id
+                                                            !== selectedId)
+                                                    continue
+                                                var oca0 = oc.startFrac
+                                                    * tau - Math.PI / 2
+                                                    + ogap / 2
+                                                var oca1 = oc.endFrac
+                                                    * tau - Math.PI / 2
+                                                    - ogap / 2
+                                                ctx.beginPath()
+                                                ctx.arc(cx, cy, g.outerR,
+                                                    oca0, oca1, false)
+                                                ctx.arc(cx, cy,
+                                                    g.childInnerR,
+                                                    oca1, oca0, true)
+                                                ctx.closePath()
+                                                ctx.stroke()
+                                            }
                                         }
                                     }
                                     ctx.globalAlpha = 1.0
@@ -1103,7 +1223,7 @@ BarWidget {
                             }
 
                             Column {
-                                anchors.centerIn: ringCanvas
+                                anchors.centerIn: sunburstCanvas
                                 spacing: 0
 
                                 Text {
@@ -1117,65 +1237,49 @@ BarWidget {
                             }
 
                             MouseArea {
-                                id: ringMouse
+                                id: sunburstMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                property int hoveredIndex: -1
+                                property var hoveredArc: null
 
                                 function updateHover(mx, my) {
-                                    var list = root.categorySlices
-                                    if (!list || list.length === 0) {
-                                        hoveredIndex = -1
+                                    var arc = root.sunburstArcAt(mx, my,
+                                        width, height)
+                                    if (!arc) {
+                                        if (hoveredArc !== null)
+                                            hoveredArc = null
                                         return
                                     }
-                                    var cx = width / 2
-                                    var cy = height / 2
-                                    var dx = mx - cx
-                                    var dy = my - cy
-                                    var dist = Math.sqrt(dx * dx + dy * dy)
-                                    var ro = Math.min(width, height) / 2 - 1
-                                    var ri = ro - root.ringThickness
-                                    if (dist < ri || dist > ro) {
-                                        hoveredIndex = -1
+                                    if (hoveredArc
+                                            && hoveredArc.kind === arc.kind
+                                            && hoveredArc.id === arc.id)
                                         return
-                                    }
-                                    var ang = Math.atan2(dy, dx) + Math.PI / 2
-                                    if (ang < 0)
-                                        ang += Math.PI * 2
-                                    var frac = ang / (Math.PI * 2)
-                                    hoveredIndex = -1
-                                    for (var i = 0; i < list.length; ++i) {
-                                        if (frac >= list[i].startFrac
-                                                && frac <= list[i].endFrac) {
-                                            hoveredIndex = i
-                                            return
-                                        }
-                                    }
+                                    hoveredArc = arc
                                 }
 
                                 onPositionChanged: function (mouse) {
                                     updateHover(mouse.x, mouse.y)
                                 }
                                 onClicked: function (mouse) {
-                                    root.toggleCategoryFilter(
-                                        root.ringSliceAt(mouse.x, mouse.y))
+                                    var arc = root.sunburstArcAt(mouse.x,
+                                        mouse.y, width, height)
+                                    if (arc)
+                                        root.toggleCategoryFilter(arc.id)
                                 }
-                                onExited: hoveredIndex = -1
+                                onExited: hoveredArc = null
                             }
 
                             PanelToolTip {
-                                visible: ringMouse.hoveredIndex >= 0
-                                    && ringMouse.hoveredIndex
-                                        < root.categorySlices.length
+                                visible: sunburstMouse.hoveredArc !== null
                                 delay: 0
                                 fontFamily: Style.font.family
-                                x: Math.max(0, Math.min(ringItem.width - width,
-                                    ringItem.width / 2 - width / 2))
+                                x: Math.max(0, Math.min(sunburstItem.width - width,
+                                    sunburstItem.width / 2 - width / 2))
                                 y: -height - Style.space(6)
                                 text: visible
-                                    ? root.ringTooltipText(
-                                        root.categorySlices[ringMouse.hoveredIndex])
+                                    ? root.sunburstTooltipText(
+                                        sunburstMouse.hoveredArc)
                                     : ""
                             }
                         }
@@ -1183,7 +1287,7 @@ BarWidget {
 
                     ListView {
                         id: appsList
-                        x: ringSlot.width + vizRow.gap
+                        x: sunburstSlot.width + vizRow.gap
                         y: titlesRow.height + Style.space(6)
                         width: vizRow.columnWidth
                         height: root.ringSize
