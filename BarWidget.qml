@@ -123,7 +123,9 @@ BarWidget {
         if (!c)
             return ""
         if (root.chartView === "week")
-            return strings.t("panel.weekNumber").arg(root.fmtNum(c.week_number || 0))
+            return strings.t("panel.weekNumber")
+                .arg(root.fmtNum(c.week_number || 0))
+                .arg(String(c.anchor || "").slice(0, 4))
         var locale = Qt.locale(I18n.formatLocale)
         if (root.chartView === "month")
             return Format.monthLabel(c.anchor, locale)
@@ -516,7 +518,7 @@ BarWidget {
                             font.bold: true
                             horizontalAlignment: Text.AlignHCenter
                             elide: Text.ElideRight
-                            Layout.preferredWidth: Style.space(112)
+                            Layout.preferredWidth: Style.space(124)
                         }
                         NavButton {
                             glyph: "›"

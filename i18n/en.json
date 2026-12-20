@@ -6,7 +6,7 @@
   "panel.day": "Day",
   "panel.week": "Week",
   "panel.month": "Month",
-  "panel.weekNumber": "Week %1",
+  "panel.weekNumber": "Week %1, %2",
   "panel.periodTotal": "total %1",
   "chart.future": "Upcoming",
   "chart.noActivity": "No activity",
