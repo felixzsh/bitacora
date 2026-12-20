@@ -535,7 +535,8 @@ BarWidget {
         implicitWidth: Style.space(22)
         implicitHeight: Style.space(22)
         radius: Style.space(4)
-        color: navArea.containsMouse ? root.trackColor : "transparent"
+        color: navArea.containsMouse || navArea.pressed
+            ? root.trackColor : "transparent"
 
         Text {
             anchors.centerIn: parent
@@ -545,12 +546,38 @@ BarWidget {
             font.family: Style.font.family
             font.pixelSize: Style.font.subtitle
         }
+
+        Timer {
+            id: repeatDelay
+            interval: 320
+            repeat: false
+            onTriggered: repeatTimer.start()
+        }
+        Timer {
+            id: repeatTimer
+            interval: 110
+            repeat: true
+            onTriggered: nav.activated()
+        }
+
         MouseArea {
             id: navArea
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: nav.activated()
+            onPressed: {
+                nav.activated()
+                repeatTimer.stop()
+                repeatDelay.restart()
+            }
+            onReleased: {
+                repeatDelay.stop()
+                repeatTimer.stop()
+            }
+            onCanceled: {
+                repeatDelay.stop()
+                repeatTimer.stop()
+            }
         }
     }
 
