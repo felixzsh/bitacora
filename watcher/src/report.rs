@@ -1308,5 +1308,16 @@ match_apps = ["^lock$"]
         assert_eq!(sel.apps[0].seconds, 2700.0);
         assert_eq!(sel.longest_session_seconds, 1800.0);
         assert_eq!(sel.switches, 0);
+
+        // Selecting the 10:00-11:00 bar must match the chart bar exactly.
+        let chart = build_chart(&cfg, View::Day, date, now, &windows, &afks);
+        let hour_start = local_dt(date, 10, 0).timestamp_millis();
+        let hour_end = local_dt(date, 11, 0).timestamp_millis();
+        let hour = build_selection(&cfg, now, hour_start, hour_end, &windows, &afks);
+        assert_eq!(chart.bars[10].seconds, hour.total_seconds);
+        let cat_sum: f64 = hour.categories.iter().map(|c| c.seconds).sum();
+        let app_sum: f64 = hour.apps.iter().map(|a| a.seconds).sum();
+        assert_eq!(cat_sum, hour.total_seconds);
+        assert_eq!(app_sum, hour.total_seconds);
     }
 }
