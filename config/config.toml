@@ -13,5 +13,5 @@ server = "http://127.0.0.1:5600"
 poll_seconds = 1
 # How often ActivityWatch receives a heartbeat while nothing changes (seconds).
 heartbeat_seconds = 20
-# Mark as away after this many idle seconds (0 disables idle/AFK tracking).
+# Mark as away after this many idle seconds. AFK is always active: 0 uses 180.
 idle_seconds = 180

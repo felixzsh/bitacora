@@ -1,6 +1,7 @@
 use crate::aw::Event;
 use crate::categories::Categories;
 use crate::config::Config;
+use crate::mask::{afk_status, AfkMask};
 use chrono::{
     DateTime, Datelike, Duration as ChronoDuration, Local, NaiveDate, TimeZone, Timelike, Utc,
 };
@@ -280,45 +281,6 @@ fn split_by_day(start_ms: i64, end_ms: i64) -> Vec<(NaiveDate, i64, i64)> {
     out
 }
 
-fn merge_blocks(mut blocks: Vec<(i64, i64)>) -> Vec<(i64, i64)> {
-    blocks.sort_by_key(|b| b.0);
-    let mut out: Vec<(i64, i64)> = Vec::new();
-    for (s, e) in blocks {
-        if e <= s {
-            continue;
-        }
-        match out.last_mut() {
-            Some(last) if s <= last.1 => last.1 = last.1.max(e),
-            _ => out.push((s, e)),
-        }
-    }
-    out
-}
-
-fn subtract_blocks(start: i64, end: i64, blocks: &[(i64, i64)]) -> Vec<(i64, i64)> {
-    let mut out = Vec::new();
-    let mut cursor = start;
-    for &(bs, be) in blocks {
-        if be <= cursor {
-            continue;
-        }
-        if bs >= end {
-            break;
-        }
-        if bs > cursor {
-            out.push((cursor, bs.min(end)));
-        }
-        cursor = cursor.max(be);
-        if cursor >= end {
-            break;
-        }
-    }
-    if cursor < end {
-        out.push((cursor, end));
-    }
-    out
-}
-
 fn window_data(ev: &Event) -> (String, String) {
     let app = ev
         .data
@@ -333,14 +295,6 @@ fn window_data(ev: &Event) -> (String, String) {
         .unwrap_or("")
         .to_string();
     (app, title)
-}
-
-fn afk_status(ev: &Event) -> Option<bool> {
-    match ev.data.get("status").and_then(Value::as_str) {
-        Some("afk") => Some(true),
-        Some("not-afk") => Some(false),
-        _ => None,
-    }
 }
 
 fn category_outputs(cat_ms: &HashMap<usize, i64>, cats: &Categories) -> Vec<CategoryOut> {
@@ -434,10 +388,7 @@ fn title_outputs(
     out
 }
 
-fn productivity_score(
-    cat_ms: &HashMap<usize, i64>,
-    categories: &Categories,
-) -> f64 {
+fn productivity_score(cat_ms: &HashMap<usize, i64>, categories: &Categories) -> f64 {
     let mut weighted = 0.0f64;
     let mut total_ms = 0i64;
     for (idx, ms) in cat_ms {
@@ -504,21 +455,7 @@ pub fn build_chart(
     };
     let mut buckets = vec![0i64; count];
 
-    let mut afk_blocks: Vec<(i64, i64)> = Vec::new();
-    for ev in afk_events {
-        if afk_status(ev) != Some(true) {
-            continue;
-        }
-        let ev_start = ev.timestamp.timestamp_millis();
-        let dur_ms = (ev.duration * 1000.0).round().max(0.0) as i64;
-        let ev_end = ev_start.saturating_add(dur_ms);
-        let s = ev_start.max(p_start);
-        let e = ev_end.min(clip_end);
-        if e > s {
-            afk_blocks.push((s, e));
-        }
-    }
-    let afk_blocks = merge_blocks(afk_blocks);
+    let mask = AfkMask::from_events(afk_events);
 
     for ev in window_events {
         let dur_ms = (ev.duration * 1000.0).round().max(0.0) as i64;
@@ -537,7 +474,7 @@ pub fn build_chart(
         if ignore {
             continue;
         }
-        for (ps, pe) in subtract_blocks(s, e, &afk_blocks) {
+        for (ps, pe) in mask.active_segments(s, e) {
             match view {
                 View::Day => {
                     let mut cur = ps;
@@ -621,24 +558,12 @@ fn build_selection(
     let clip_end = sel_end.min(now_ms);
     let valid = clip_end > sel_start;
 
-    let mut afk_blocks: Vec<(i64, i64)> = Vec::new();
-    if valid {
-        for ev in afk_events {
-            if afk_status(ev) != Some(true) {
-                continue;
-            }
-            let ev_start = ev.timestamp.timestamp_millis();
-            let dur_ms = (ev.duration * 1000.0).round().max(0.0) as i64;
-            let ev_end = ev_start.saturating_add(dur_ms);
-            let s = ev_start.max(sel_start);
-            let e = ev_end.min(clip_end);
-            if e > s {
-                afk_blocks.push((s, e));
-            }
-        }
-    }
-    let afk_blocks = merge_blocks(afk_blocks);
-    let afk_ms: i64 = afk_blocks.iter().map(|(s, e)| e - s).sum();
+    let mask = AfkMask::from_events(afk_events);
+    let afk_ms: i64 = if valid {
+        mask.afk_ms(sel_start, clip_end)
+    } else {
+        0
+    };
 
     let mut pieces: Vec<Piece> = Vec::new();
     if valid {
@@ -660,7 +585,7 @@ fn build_selection(
             if ignore {
                 continue;
             }
-            for (ps, pe) in subtract_blocks(s, e, &afk_blocks) {
+            for (ps, pe) in mask.active_segments(s, e) {
                 pieces.push(Piece {
                     start: ps,
                     end: pe,
@@ -785,7 +710,6 @@ pub fn build_report(
     let threshold_ms = (cfg.general.heartbeat_seconds * 3000.0).max(120_000.0) as i64;
 
     // --- Window intervals and AFK blocks -------------------------------
-    let mut afk_blocks: Vec<(i64, i64)> = Vec::new();
     let mut latest_afk: Option<(i64, bool, i64)> = None;
     for ev in afk_events {
         let Some(is_afk) = afk_status(ev) else {
@@ -797,16 +721,8 @@ pub fn build_report(
         if ev_start <= now_ms + 5_000 && latest_afk.map_or(true, |(ls, _, _)| ev_start >= ls) {
             latest_afk = Some((ev_start, is_afk, ev_end));
         }
-        if !is_afk {
-            continue;
-        }
-        let s = ev_start.max(range_start_ms);
-        let e = ev_end.min(range_end_ms);
-        if e > s {
-            afk_blocks.push((s, e));
-        }
     }
-    let afk_blocks = merge_blocks(afk_blocks);
+    let mask = AfkMask::from_events(afk_events);
     let afk_now = matches!(
         latest_afk,
         Some((_, true, end)) if now_ms.saturating_sub(end) <= threshold_ms
@@ -874,7 +790,7 @@ pub fn build_report(
     let mut pieces: Vec<Piece> = Vec::new();
     for (s, e, app, title) in &windows {
         let cat = cfg.categories.classify(app, title);
-        for (ps, pe) in subtract_blocks(*s, *e, &afk_blocks) {
+        for (ps, pe) in mask.active_segments(*s, *e) {
             pieces.push(Piece {
                 start: ps,
                 end: pe,
@@ -1009,14 +925,7 @@ pub fn build_report(
         .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
         .and_then(|(i, v)| if *v > 0.0 { Some(i as u32) } else { None });
 
-    let afk_today_ms: i64 = afk_blocks
-        .iter()
-        .map(|&(s, e)| {
-            let s = s.max(day_start_ms);
-            let e = e.min(now_ms);
-            (e - s).max(0)
-        })
-        .sum();
+    let afk_today_ms = mask.afk_ms(day_start_ms, now_ms);
 
     let today = TodayOut {
         total_seconds: secs(total_ms),

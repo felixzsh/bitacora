@@ -81,6 +81,11 @@ fn normalize_general(mut general: General) -> General {
     general.heartbeat_seconds = general
         .heartbeat_seconds
         .clamp(general.poll_seconds.max(1.0), 600.0);
+    // AFK is always active: 0 falls back to the default threshold instead of
+    // disabling idle tracking.
+    if general.idle_seconds == 0 {
+        general.idle_seconds = 180;
+    }
     general.idle_seconds = general.idle_seconds.min(86_400);
     general
 }
@@ -126,6 +131,12 @@ mod tests {
         assert_eq!(c.general.poll_seconds, 0.25);
         assert_eq!(c.general.heartbeat_seconds, 1.0);
         assert_eq!(c.general.idle_seconds, 86_400);
+    }
+
+    #[test]
+    fn zero_idle_falls_back_to_default_afk_threshold() {
+        let c = Config::from_toml("[general]\nidle_seconds = 0\n", Path::new("test.toml")).unwrap();
+        assert_eq!(c.general.idle_seconds, 180);
     }
 
     #[test]

@@ -85,15 +85,19 @@ or through the ActivityWatch REST API (`GET /api/0/settings`,
 - `data.color` sets the category color (inherited from a parent when absent);
   `data.score` stores the productivity score.
 - The optional `data.ignore: true` extension drops matching time from
-  Bitacora's totals; AFK time is always excluded.
+  Bitacora's totals. The AFK watcher is a global always-on companion: its
+  intervals mask every source, not just the focused window. Interval sources
+  are intersected with non-AFK time; count metrics are scaled by the active
+  fraction (instantaneous ones are dropped while AFK).
 - The category named `Uncategorized` is the fallback for unmatched windows.
 
 ## Data
 
 ActivityWatch stays in charge of storage. Bitacora writes the standard buckets
 `aw-watcher-window_<host>` and `aw-watcher-afk_<host>`, so ActivityWatch tools
-and queries can read them too. Categories live in ActivityWatch's settings,
-not in Bitacora's config.
+and queries can read them too. The AFK watcher always runs alongside window
+tracking and masks all source data, so away time never counts as focused time.
+Categories live in ActivityWatch's settings, not in Bitacora's config.
 
 ## Update
 

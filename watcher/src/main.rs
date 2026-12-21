@@ -4,6 +4,7 @@ mod config;
 mod http;
 mod hyprland;
 mod idle;
+mod mask;
 mod report;
 
 use aw::{AwBucket, AwClient};
@@ -324,9 +325,10 @@ fn run_watch(opts: &Opts) -> Result<(), String> {
         }
 
         if let Some(hypr) = &hyprland {
-            let idle_finished =
-                idle_handle.as_ref().map_or(true, |handle| handle.is_finished());
-            if idle_finished && cfg.general.idle_seconds > 0 {
+            let idle_finished = idle_handle
+                .as_ref()
+                .map_or(true, |handle| handle.is_finished());
+            if idle_finished {
                 if let Some(handle) = idle_handle.take() {
                     let _ = handle.join();
                 }
@@ -336,21 +338,12 @@ fn run_watch(opts: &Opts) -> Result<(), String> {
                 let stop_clone = Arc::clone(&stop_flag);
                 let timeout = cfg.general.idle_seconds;
                 idle_handle = Some(thread::spawn(move || {
-                    idle::run_afk(
-                        aw_clone,
-                        bucket,
-                        host_clone,
-                        timeout,
-                        heartbeat,
-                        stop_clone,
-                    );
+                    idle::run_afk(aw_clone, bucket, host_clone, timeout, heartbeat, stop_clone);
                 }));
             }
             match hypr.active_window() {
                 Ok(window) => {
-                    let data = window
-                        .as_ref()
-                        .map(|w| window_data(&w.app, &w.title));
+                    let data = window.as_ref().map(|w| window_data(&w.app, &w.title));
                     window_bucket.update(&aw, data, Utc::now());
                 }
                 Err(e) => {
@@ -444,17 +437,12 @@ fn run_report(opts: &Opts) -> Result<(), String> {
         &format!("aw-watcher-window_{host}"),
         "currentwindow",
     );
-    let afk_id = find_bucket(
-        &buckets,
-        &format!("aw-watcher-afk_{host}"),
-        "afkstatus",
-    );
+    let afk_id = find_bucket(&buckets, &format!("aw-watcher-afk_{host}"), "afkstatus");
 
     let window_events = fetch_events(&aw, window_id.as_deref(), start, now)?;
     let afk_events = fetch_events(&aw, afk_id.as_deref(), start, now)?;
     let (chart_start, chart_end) = report::chart_range(view, anchor);
-    let reuse = chart_start.timestamp_millis() >= start.timestamp_millis()
-        || chart_start > now;
+    let reuse = chart_start.timestamp_millis() >= start.timestamp_millis() || chart_start > now;
     let extra_chart = if !reuse {
         let end = chart_end.min(now);
         Some((
@@ -475,9 +463,7 @@ fn run_report(opts: &Opts) -> Result<(), String> {
         (Some(_), Some(_)) => {
             return Err("--select-end-ms must be greater than --select-start-ms".into())
         }
-        _ => {
-            return Err("--select-start-ms and --select-end-ms must be used together".into())
-        }
+        _ => return Err("--select-start-ms and --select-end-ms must be used together".into()),
     };
     let report = report::build_report(
         &cfg,
