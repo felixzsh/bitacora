@@ -6,6 +6,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "js/Format.js" as Format
 import "js/Sunburst.js" as Sunburst
+import "js/Timeline.js" as Timeline
 
 // Bar widget + popup panel for Bitacora.
 // All aggregation happens in the Rust helper; this file only renders data.
@@ -81,7 +82,7 @@ BarWidget {
         ? root.report.today : null
     // Set by clicking a sunburst arc; filters the ranked list only.
     property string categoryFilter: ""
-    // Ranked-list dimension: "apps" or "titles" (window titles).
+    // Ranked-list dimension: "apps", "titles" or "timeline".
     property string listMode: "apps"
     readonly property var selection: root.service ? root.service.selection : null
     readonly property var stats: root.selection ? root.selection : root.today
@@ -146,11 +147,19 @@ BarWidget {
     readonly property real ringOuterThickness: Style.space(15)
     readonly property real ringInnerThickness: Style.space(17)
     readonly property real ringGap: Style.space(3)
+    readonly property real timelineHeight: Style.space(288)
+    readonly property real vizBodyHeight: root.listMode === "timeline"
+        ? root.timelineHeight : root.ringSize
     readonly property var sunburstModel: Sunburst.build(
         root.categories, Commons.Color.accent)
     readonly property var sunburstParents: root.sunburstModel.parents
     readonly property bool sunburstVisible: root.statsTotal > 0
         && root.sunburstParents.length > 0
+    readonly property var timelineModel: Timeline.build(
+        root.stats && root.stats.segments ? root.stats.segments : [],
+        root.categories || [],
+        root.activeCategory,
+        Commons.Color.accent)
     readonly property string activeCategory: {
         if (!root.categoryFilter)
             return ""
@@ -259,6 +268,26 @@ BarWidget {
         if (bar.is_future === true)
             return 0.16
         return (Number(bar.seconds) || 0) > 0 ? 0.52 : 0.22
+    }
+
+    function timelineTooltipText(row) {
+        if (!row)
+            return ""
+        var lines = [Format.hourShort(row.hour) + ":00 – "
+            + Format.hourShort((row.hour + 1) % 24) + ":00"]
+        if (!(Number(row.seconds) > 0)) {
+            lines.push(strings.t("chart.noActivity"))
+            return lines.join("\n")
+        }
+        lines.push(root.fmtDuration(row.seconds))
+        var slices = row.slices || []
+        var limit = Math.min(slices.length, 4)
+        for (var i = 0; i < limit; ++i)
+            lines.push(Format.safeText(slices[i].label, 34) + " · "
+                + root.fmtDuration(slices[i].seconds))
+        if (slices.length > limit)
+            lines.push("+" + (slices.length - limit))
+        return lines.join("\n")
     }
 
     function sunburstTooltipText(arc) {
@@ -950,7 +979,8 @@ BarWidget {
                     width: parent.width
                     readonly property real gap: Style.space(12)
                     readonly property real columnWidth: (width - gap) / 2
-                    height: titlesRow.height + Style.space(6) + root.ringSize
+                    height: titlesRow.height + Style.space(6)
+                        + root.vizBodyHeight
 
                     Item {
                         id: titlesRow
@@ -1016,7 +1046,9 @@ BarWidget {
                                 { value: "apps",
                                     label: strings.t("panel.apps") },
                                 { value: "titles",
-                                    label: strings.t("panel.topTitles") }
+                                    label: strings.t("panel.topTitles") },
+                                { value: "timeline",
+                                    label: strings.t("panel.dayByHour") }
                             ]
                             foreground: root.textColor
                             background: Commons.Color.popups.background
@@ -1042,7 +1074,7 @@ BarWidget {
                         x: 0
                         y: titlesRow.height + Style.space(6)
                         width: vizRow.columnWidth
-                        height: root.ringSize
+                        height: root.vizBodyHeight
 
                         Item {
                             id: sunburstItem
@@ -1319,6 +1351,7 @@ BarWidget {
 
                     ListView {
                         id: appsList
+                        visible: root.listMode !== "timeline"
                         x: sunburstSlot.width + vizRow.gap
                         y: titlesRow.height + Style.space(6)
                         width: vizRow.columnWidth
@@ -1422,6 +1455,147 @@ BarWidget {
                                 y: -height - Style.space(4)
                                 text: String(modelData.app || "")
                             }
+                        }
+                    }
+
+                    Item {
+                        id: timelineView
+                        visible: root.listMode === "timeline"
+                        x: sunburstSlot.width + vizRow.gap
+                        y: titlesRow.height + Style.space(6)
+                        width: vizRow.columnWidth
+                        height: root.timelineHeight
+                        readonly property real labelWidth: Style.space(22)
+                        readonly property real topPad: Style.space(2)
+                        readonly property real bottomPad: Style.space(2)
+                        readonly property real barGap: Style.space(3)
+                        readonly property real rowHeight: Math.max(1,
+                            (height - topPad - bottomPad) / 24)
+                        readonly property int hoveredHour: timelineMouse.containsMouse
+                            ? Math.max(0, Math.min(23,
+                                Math.floor((timelineMouse.mouseY - topPad)
+                                    / rowHeight)))
+                            : -1
+                        readonly property var hoveredRow:
+                            hoveredHour >= 0 && root.timelineModel
+                                ? root.timelineModel.rows[hoveredHour] : null
+
+                        Canvas {
+                            id: timelineCanvas
+                            anchors.fill: parent
+                            property var model: root.timelineModel
+                            property int hoveredHour: timelineView.hoveredHour
+                            property color track: root.trackColor
+                            property color ink: root.textColor
+                            onModelChanged: requestPaint()
+                            onHoveredHourChanged: requestPaint()
+                            onTrackChanged: requestPaint()
+                            onInkChanged: requestPaint()
+                            onWidthChanged: requestPaint()
+                            onHeightChanged: requestPaint()
+                            onPaint: {
+                                var ctx = getContext("2d")
+                                ctx.clearRect(0, 0, width, height)
+                                var rows = model && model.rows
+                                    ? model.rows : []
+                                if (rows.length === 0)
+                                    return
+                                var labelW = timelineView.labelWidth
+                                var barX = labelW
+                                var barW = Math.max(1, width - labelW - 1)
+                                var top = timelineView.topPad
+                                var bottom = timelineView.bottomPad
+                                var rowh = (height - top - bottom)
+                                    / rows.length
+                                var barH = Math.max(2,
+                                    rowh - timelineView.barGap)
+                                var i
+                                var fracs = [0.25, 0.5, 0.75, 1]
+                                ctx.globalAlpha = 1
+                                ctx.strokeStyle = track
+                                ctx.lineWidth = 1
+                                for (i = 0; i < fracs.length; ++i) {
+                                    var gx = Math.round(barX
+                                        + barW * fracs[i]) + 0.5
+                                    ctx.beginPath()
+                                    ctx.moveTo(gx, top)
+                                    ctx.lineTo(gx, height - bottom)
+                                    ctx.stroke()
+                                }
+                                for (i = 0; i < rows.length; ++i) {
+                                    var row = rows[i] || {}
+                                    var rowY = top + i * rowh
+                                    if (i === hoveredHour) {
+                                        ctx.fillStyle = ink
+                                        ctx.globalAlpha = 0.06
+                                        ctx.fillRect(0, rowY, width, rowh)
+                                    }
+                                    var y = rowY + (rowh - barH) / 2
+                                    ctx.fillStyle = track
+                                    ctx.globalAlpha = 1
+                                    ctx.fillRect(barX, y, barW, barH)
+                                    var slices = row.slices || []
+                                    for (var j = 0; j < slices.length; ++j) {
+                                        var s = slices[j]
+                                        var sw = (s.endFrac - s.startFrac)
+                                            * barW
+                                        if (sw <= 0) continue
+                                        ctx.fillStyle = s.color
+                                        ctx.globalAlpha = 0.88
+                                        ctx.fillRect(barX + s.startFrac * barW,
+                                            y, Math.max(1, sw), barH)
+                                    }
+                                }
+                                ctx.globalAlpha = 1
+                            }
+                        }
+
+                        Repeater {
+                            model: 24
+                            Text {
+                                visible: index % 2 === 0
+                                x: 0
+                                y: timelineView.topPad
+                                    + index * timelineView.rowHeight
+                                width: timelineView.labelWidth
+                                    - Style.space(4)
+                                height: timelineView.rowHeight
+                                verticalAlignment: Text.AlignVCenter
+                                horizontalAlignment: Text.AlignRight
+                                textFormat: Text.PlainText
+                                text: Format.hourShort(index)
+                                color: timelineView.hoveredHour === index
+                                    ? root.textColor : root.dimText
+                                font.family: Style.font.family
+                                font.pixelSize: Style.font.caption
+                            }
+                        }
+
+                        MouseArea {
+                            id: timelineMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                        }
+
+                        PanelToolTip {
+                            visible: timelineView.hoveredRow !== null
+                            delay: 0
+                            fontFamily: Style.font.family
+                            width: Style.space(200)
+                            x: parent.width - width
+                            y: {
+                                var rowY = timelineView.topPad
+                                    + Math.max(0, timelineView.hoveredHour)
+                                        * timelineView.rowHeight
+                                return rowY > height + Style.space(40)
+                                    ? rowY - height - Style.space(4)
+                                    : rowY + timelineView.rowHeight
+                                        + Style.space(4)
+                            }
+                            text: visible
+                                ? root.timelineTooltipText(
+                                    timelineView.hoveredRow)
+                                : ""
                         }
                     }
                 }

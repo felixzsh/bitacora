@@ -118,6 +118,7 @@ pub struct SelectionOut {
     pub categories: Vec<CategoryOut>,
     pub apps: Vec<AppOut>,
     pub titles: Vec<TitleOut>,
+    pub segments: Vec<SegmentOut>,
     pub longest_session_seconds: f64,
     pub longest_session_app: String,
     pub switches: u32,
@@ -431,6 +432,36 @@ fn title_outputs(
     out
 }
 
+fn build_segments(pieces: &[Piece], categories: &Categories) -> Vec<SegmentOut> {
+    let mut segments: Vec<SegmentOut> = Vec::new();
+    let mut seg_buf: Option<SegmentOut> = None;
+    for p in pieces {
+        let (cat_id, _, _, _) = categories.info(p.cat);
+        match seg_buf {
+            Some(ref mut seg)
+                if seg.app == p.app && seg.category == cat_id && p.start <= seg.end_ms + 1_500 =>
+            {
+                seg.end_ms = seg.end_ms.max(p.end);
+            }
+            _ => {
+                if let Some(seg) = seg_buf.take() {
+                    segments.push(seg);
+                }
+                seg_buf = Some(SegmentOut {
+                    start_ms: p.start,
+                    end_ms: p.end,
+                    app: p.app.clone(),
+                    category: cat_id.to_string(),
+                });
+            }
+        }
+    }
+    if let Some(seg) = seg_buf.take() {
+        segments.push(seg);
+    }
+    segments
+}
+
 pub fn build_chart(
     cfg: &Config,
     view: View,
@@ -646,6 +677,7 @@ fn build_selection(
 
     let apps = app_outputs(app_map, &cfg.categories);
     let titles = title_outputs(title_map, &cfg.categories);
+    let segments = build_segments(&pieces, &cfg.categories);
 
     let mut longest_ms = 0i64;
     let mut longest_app = String::new();
@@ -697,6 +729,7 @@ fn build_selection(
         categories: category_outputs(&today_cat_ms, &cfg.categories),
         apps,
         titles,
+        segments,
         longest_session_seconds: secs(longest_ms),
         longest_session_app: longest_app,
         switches,
@@ -905,32 +938,7 @@ pub fn build_report(
     let titles = title_outputs(title_map, &cfg.categories);
 
     // Segments for the day timeline.
-    let mut segments: Vec<SegmentOut> = Vec::new();
-    let mut seg_buf: Option<SegmentOut> = None;
-    for p in &today_pieces {
-        let (cat_id, _, _, _) = cfg.categories.info(p.cat);
-        match seg_buf {
-            Some(ref mut seg)
-                if seg.app == p.app && seg.category == cat_id && p.start <= seg.end_ms + 1_500 =>
-            {
-                seg.end_ms = seg.end_ms.max(p.end);
-            }
-            _ => {
-                if let Some(seg) = seg_buf.take() {
-                    segments.push(seg);
-                }
-                seg_buf = Some(SegmentOut {
-                    start_ms: p.start,
-                    end_ms: p.end,
-                    app: p.app.clone(),
-                    category: cat_id.to_string(),
-                });
-            }
-        }
-    }
-    if let Some(seg) = seg_buf.take() {
-        segments.push(seg);
-    }
+    let segments = build_segments(&today_pieces, &cfg.categories);
 
     // Longest continuous same-app block (30s gap tolerance).
     let mut longest_ms = 0i64;
@@ -1375,6 +1383,14 @@ mod tests {
         assert_eq!(sel.titles[0].title, "main.rs");
         assert_eq!(sel.titles[0].seconds, 2700.0);
         assert_eq!(sel.titles[0].by_category[0].seconds, 2700.0);
+        assert_eq!(sel.segments.len(), 2);
+        let seg_seconds: f64 = sel
+            .segments
+            .iter()
+            .map(|s| (s.end_ms - s.start_ms) as f64 / 1000.0)
+            .sum();
+        assert_eq!(seg_seconds, 2700.0);
+        assert!(sel.segments.iter().all(|s| s.category == "dev"));
         assert_eq!(sel.longest_session_seconds, 1800.0);
         assert_eq!(sel.switches, 0);
 

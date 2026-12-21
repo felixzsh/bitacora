@@ -199,6 +199,8 @@ def empty_selection(start_ms, end_ms):
         "afk_seconds": 0.0,
         "categories": [],
         "apps": [],
+        "titles": [],
+        "segments": [],
         "longest_session_seconds": 0.0,
         "longest_session_app": "",
         "switches": 0,
@@ -323,6 +325,22 @@ def make_selection(start_ms, end_ms, now_ms, view, anchor, bars):
             peak_hour = start_dt.hour
         else:
             peak_hour = 8 + hrand(key, "peak") % 10
+    segments = []
+    cursor = start_ms
+    for (app, cid, label, color, title), seconds in zip(picked, app_seconds):
+        if seconds <= 0:
+            continue
+        seg_end = min(clip_end, cursor + int(round(seconds * 1000)))
+        if seg_end > cursor:
+            segments.append({
+                "start_ms": cursor,
+                "end_ms": seg_end,
+                "app": app,
+                "category": cid,
+            })
+            cursor = seg_end
+        if cursor >= clip_end:
+            break
     return {
         "start_ms": start_ms,
         "end_ms": end_ms,
@@ -331,6 +349,7 @@ def make_selection(start_ms, end_ms, now_ms, view, anchor, bars):
         "categories": categories,
         "apps": apps,
         "titles": titles,
+        "segments": segments,
         "longest_session_seconds": longest,
         "longest_session_app": apps[0]["app"] if apps else "",
         "switches": switches,
