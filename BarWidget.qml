@@ -7,6 +7,7 @@ import qs.Ui
 import "js/Format.js" as Format
 import "js/Sunburst.js" as Sunburst
 import "js/Timeline.js" as Timeline
+import "js/Insights.js" as Insights
 
 // Bar widget + popup panel for Bitacora.
 // All aggregation happens in the Rust helper; this file only renders data.
@@ -22,6 +23,8 @@ BarWidget {
 
     property bool popupOpen: false
     property bool editorOpen: false
+    property var insightCards: []
+    property var insightLastKeys: []
     readonly property bool opened: popupOpen
 
     function open() {
@@ -59,9 +62,24 @@ BarWidget {
             root.service.panelOpen = root.popupOpen
         if (!root.popupOpen)
             root.editorOpen = false
+        if (root.popupOpen)
+            root.refreshInsights()
     }
     onServiceChanged: if (root.service) root.service.panelOpen = root.popupOpen
-    Component.onCompleted: if (root.service) root.service.panelOpen = root.popupOpen
+    Component.onCompleted: {
+        if (root.service)
+            root.service.panelOpen = root.popupOpen
+        root.refreshInsights()
+    }
+
+    Timer {
+        id: insightTimer
+        interval: 7000
+        repeat: true
+        running: root.popupOpen && root.dataVisible
+            && root.insightCards.length > 0
+        onTriggered: root.refreshInsights()
+    }
 
     Translations {
         id: strings
@@ -86,6 +104,7 @@ BarWidget {
     property string listMode: "apps"
     readonly property var selection: root.service ? root.service.selection : null
     readonly property var stats: root.selection ? root.selection : root.today
+    onStatsChanged: if (root.report) root.refreshInsights()
     readonly property var categories: root.stats && root.stats.categories
         ? root.stats.categories : []
     readonly property var entries: {
@@ -285,6 +304,175 @@ BarWidget {
         return lines.join("\n")
     }
 
+    function insightContext() {
+        return root.selection
+            ? strings.t("insights.selected") : strings.t("insights.today")
+    }
+
+    function categoryLabelFor(cat) {
+        return String(cat && (cat.label || cat.id) || "")
+            .replace(/>/g, " › ")
+    }
+
+    function formatDayValue(dateStr) {
+        var day = root.dayShort(dateStr)
+        var dom = Format.dayOfMonth(dateStr)
+        if (day && dom > 0)
+            return day + " " + root.fmtNum(dom)
+        return String(dateStr || "")
+    }
+
+    function buildInsightPool() {
+        var out = []
+        var stats = root.stats
+        if (!stats)
+            return out
+        function add(key, title, value, caption, color) {
+            if (value === null || value === undefined || String(value).length === 0)
+                return
+            out.push({
+                key: key,
+                title: String(title),
+                value: String(value),
+                caption: String(caption || ""),
+                valueColor: color || ""
+            })
+        }
+        var context = root.insightContext()
+        var total = Math.max(0, Number(stats.total_seconds) || 0)
+        var longest = Math.max(0,
+            Number(stats.longest_session_seconds) || 0)
+        if (longest > 0)
+            add("longest", strings.t("insights.longest"),
+                root.fmtDuration(longest),
+                stats.longest_session_app
+                    ? Format.safeText(stats.longest_session_app, 22)
+                    : context)
+        if (total > 0)
+            add("switches", strings.t("insights.switches"),
+                root.fmtNum(stats.switches || 0), context)
+        if (stats.peak_hour !== null && stats.peak_hour !== undefined)
+            add("peakHour", strings.t("insights.peakHour"),
+                Format.hourLabel(stats.peak_hour), context)
+
+        var app = stats.apps && stats.apps.length > 0 ? stats.apps[0] : null
+        if (app && Number(app.seconds) > 0) {
+            var appPct = total > 0
+                ? Math.round(Number(app.seconds) / total * 100) : 0
+            add("topApp", strings.t("insights.topApp"),
+                Format.safeText(app.app || "", 20),
+                root.fmtDuration(app.seconds) + " · "
+                    + root.fmtNum(appPct) + "%")
+        }
+        var cat = stats.categories && stats.categories.length > 0
+            ? stats.categories[0] : null
+        if (cat && Number(cat.seconds) > 0) {
+            var catPct = total > 0
+                ? Math.round(Number(cat.seconds) / total * 100) : 0
+            add("topCategory", strings.t("insights.topCategory"),
+                Format.safeText(root.categoryLabelFor(cat), 20),
+                root.fmtDuration(cat.seconds) + " · "
+                    + root.fmtNum(catPct) + "%")
+        }
+        var ttl = stats.titles && stats.titles.length > 0
+            ? stats.titles[0] : null
+        if (ttl && Number(ttl.seconds) > 0
+                && String(ttl.title || "").length > 0) {
+            var ttlPct = total > 0
+                ? Math.round(Number(ttl.seconds) / total * 100) : 0
+            add("topTitle", strings.t("insights.topTitle"),
+                Format.safeText(ttl.title, 20),
+                root.fmtDuration(ttl.seconds) + " · "
+                    + root.fmtNum(ttlPct) + "%")
+        }
+        var afk = Math.max(0, Number(stats.afk_seconds) || 0)
+        if (afk > 0) {
+            var tracked = total + afk
+            var afkPct = tracked > 0
+                ? Math.round(afk / tracked * 100) : 0
+            add("away", strings.t("insights.away"),
+                root.fmtDuration(afk),
+                strings.t("insights.awayCaption").arg(root.fmtNum(afkPct)))
+        }
+
+        var report = root.report
+        var todayStats = report && report.today ? report.today : null
+        var week = report && report.week ? report.week : null
+        var days = week && week.days ? week.days : []
+        if (todayStats && days.length >= 2) {
+            var yday = null
+            for (var i = days.length - 1; i >= 0; --i) {
+                if (String(days[i].date) < String(report.date)) {
+                    yday = days[i]
+                    break
+                }
+            }
+            if (!yday)
+                yday = days[days.length - 2]
+            if (yday) {
+                var todaySecs = Number(todayStats.total_seconds) || 0
+                var ySecs = Number(yday.total_seconds) || 0
+                if (todaySecs > 0 || ySecs > 0) {
+                    var delta = todaySecs - ySecs
+                    var diff = delta === 0 ? "0m"
+                        : (delta > 0 ? "+" : "-")
+                            + root.fmtDuration(Math.abs(delta))
+                    var diffColor = delta > 0 ? "#9ece6a"
+                        : (delta < 0 ? "#f7768e" : "")
+                    add("vsYesterday",
+                        strings.t("insights.vsYesterday"), diff,
+                        strings.t("insights.vsYesterdayCaption")
+                            .arg(root.fmtDuration(todaySecs))
+                            .arg(root.fmtDuration(ySecs)),
+                        diffColor)
+                }
+            }
+        }
+        if (week && Number(week.total_seconds) > 0) {
+            add("last7", strings.t("insights.last7Days"),
+                root.fmtDuration(week.total_seconds),
+                strings.t("insights.avgPerDay")
+                    .arg(root.fmtDuration(week.avg_seconds)))
+            var active = 0
+            var best = null
+            for (var j = 0; j < days.length; ++j) {
+                var day = days[j]
+                var secs = Number(day.total_seconds) || 0
+                if (secs > 0)
+                    active++
+                if (secs > 0 && (!best
+                        || secs > (Number(best.total_seconds) || 0)))
+                    best = day
+            }
+            if (active > 0)
+                add("activeDays", strings.t("insights.activeDays"),
+                    root.fmtNum(active) + " / "
+                        + root.fmtNum(days.length),
+                    strings.t("insights.last7Days"))
+            if (best)
+                add("busiestDay", strings.t("insights.busiestDay"),
+                    root.formatDayValue(best.date),
+                    root.fmtDuration(best.total_seconds))
+        }
+        return out
+    }
+
+    function refreshInsights() {
+        var pool = root.buildInsightPool()
+        if (!pool || pool.length === 0) {
+            root.insightCards = []
+            root.insightLastKeys = []
+            return
+        }
+        var picked = Insights.pick(pool, 3, root.insightLastKeys,
+            Math.random)
+        root.insightCards = picked
+        var keys = []
+        for (var i = 0; i < picked.length; ++i)
+            keys.push(picked[i].key)
+        root.insightLastKeys = keys
+    }
+
     function sunburstTooltipText(arc) {
         if (!arc)
             return ""
@@ -471,6 +659,7 @@ BarWidget {
         property string title: ""
         property string value: ""
         property string caption: ""
+        property color valueColor: root.textColor
         Layout.fillWidth: true
         implicitHeight: cardColumn.implicitHeight + Style.space(12)
         radius: Style.space(6)
@@ -498,7 +687,7 @@ BarWidget {
                 width: parent.width
                 textFormat: Text.PlainText
                 text: card.value
-                color: root.textColor
+                color: card.valueColor
                 font.family: Style.font.family
                 font.pixelSize: Style.font.body
                 font.bold: true
@@ -1614,38 +1803,20 @@ BarWidget {
 
             // ---- Insights ----------------------------------------------
             RowLayout {
-                visible: root.dataVisible
+                visible: root.dataVisible && root.insightCards.length > 0
                 width: parent.width
                 spacing: Style.space(6)
 
-                StatCard {
-                    title: strings.t("insights.longest")
-                    value: root.stats
-                        ? root.fmtDuration(root.stats.longest_session_seconds)
-                        : strings.t("insights.none")
-                    caption: root.stats && root.stats.longest_session_app
-                        ? Format.safeText(root.stats.longest_session_app, 20)
-                        : strings.t("insights.none")
-                }
-                StatCard {
-                    title: strings.t("insights.switches")
-                    value: root.stats
-                        ? root.fmtNum(root.stats.switches || 0)
-                        : strings.t("insights.none")
-                    caption: root.selection
-                        ? strings.t("insights.selected")
-                        : strings.t("insights.today")
-                }
-                StatCard {
-                    title: strings.t("insights.peakHour")
-                    value: root.stats
-                        && root.stats.peak_hour !== null
-                        && root.stats.peak_hour !== undefined
-                        ? Format.hourLabel(root.stats.peak_hour)
-                        : strings.t("insights.none")
-                    caption: root.selection
-                        ? strings.t("insights.selected")
-                        : strings.t("insights.today")
+                Repeater {
+                    model: root.insightCards
+                    StatCard {
+                        title: modelData.title || ""
+                        value: modelData.value || ""
+                        caption: modelData.caption || ""
+                        valueColor: modelData.valueColor
+                            && String(modelData.valueColor).length > 0
+                            ? modelData.valueColor : root.textColor
+                    }
                 }
             }
 

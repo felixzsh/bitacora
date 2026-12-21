@@ -129,5 +129,16 @@
   "insights.peakHour": "Peak hour",
   "insights.today": "today",
   "insights.selected": "selected",
-  "insights.none": "—"
+  "insights.none": "—",
+  "insights.topApp": "Top app",
+  "insights.topCategory": "Top category",
+  "insights.topTitle": "Top title",
+  "insights.away": "Away time",
+  "insights.awayCaption": "%1% of tracked time",
+  "insights.vsYesterday": "vs yesterday",
+  "insights.vsYesterdayCaption": "today %1 · yesterday %2",
+  "insights.last7Days": "Last 7 days",
+  "insights.avgPerDay": "avg %1 / day",
+  "insights.activeDays": "Active days",
+  "insights.busiestDay": "Busiest day"
 }

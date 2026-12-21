@@ -5,7 +5,9 @@ Where your time goes on Omarchy, powered by ActivityWatch.
 Bitacora is an Omarchy shell plugin plus a small Rust watcher. It tracks the
 focused Hyprland window and idle time, sends the data to ActivityWatch, and
 shows focused time per app and category in the bar, with a panel containing
-today's categories, top apps, a day timeline, a 7-day trend and quick insights.
+today's categories, top apps, a day timeline, a 7-day trend and rotating quick
+insight cards (longest session, switches, peak hour, top app/category/title,
+change vs yesterday, last 7 days, active days, busiest day, away time).
 
 ## Requirements
 
@@ -43,7 +45,9 @@ for the ActivityWatch server.
   to all its children, or click a child to filter that child (click again to
   clear). Use the **Top apps** dropdown to switch the right column to **Top
   titles** or **Day by hour** (a horizontal stacked timeline for the 24 hours of
-  the day), and back.
+  the day), and back. The three cards under the chart rotate randomly every
+  few seconds through a pool of insights; the yesterday comparison turns green
+  with `+` when today is higher and red with `-` when lower.
 - Gear button (top-right of **By category**): switches the whole panel to a
   visual category editor for ActivityWatch's real categories. It supports
   multiple category sets, parent + child categories (two levels), regex rules

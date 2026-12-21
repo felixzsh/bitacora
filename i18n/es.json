@@ -129,5 +129,16 @@
   "insights.peakHour": "Hora pico",
   "insights.today": "hoy",
   "insights.selected": "seleccionado",
-  "insights.none": "—"
+  "insights.none": "—",
+  "insights.topApp": "App principal",
+  "insights.topCategory": "Categoría principal",
+  "insights.topTitle": "Título principal",
+  "insights.away": "Tiempo ausente",
+  "insights.awayCaption": "%1% del tiempo registrado",
+  "insights.vsYesterday": "vs ayer",
+  "insights.vsYesterdayCaption": "hoy %1 · ayer %2",
+  "insights.last7Days": "Últimos 7 días",
+  "insights.avgPerDay": "prom. %1 / día",
+  "insights.activeDays": "Días activos",
+  "insights.busiestDay": "Día más activo"
 }
