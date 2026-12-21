@@ -67,7 +67,10 @@ fi
 
 if "$server_running"; then
   say "An ActivityWatch server already answers on :5600; leaving it alone"
-  rm -f "$UNIT_DIR/$SERVER_UNIT"
+  # Keep the unit if it is the one running the server; otherwise remove ours.
+  if ! systemctl --user is-active --quiet "$SERVER_UNIT" 2>/dev/null; then
+    rm -f "$UNIT_DIR/$SERVER_UNIT"
+  fi
   wants_line=""
   after_server=""
 else
