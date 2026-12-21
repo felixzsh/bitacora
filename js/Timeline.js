@@ -18,6 +18,40 @@ function hourLabel(hour) {
   return (h < 10 ? "0" : "") + h
 }
 
+function sliceAt(model, mx, my, width, height, labelWidth, topPad,
+    bottomPad) {
+  if (!model || !model.rows || model.rows.length === 0)
+    return null
+  var rows = model.rows
+  var rowHeight = (height - topPad - bottomPad) / rows.length
+  if (!(rowHeight > 0))
+    return null
+  if (mx < labelWidth)
+    return null
+  var barW = Math.max(1, width - labelWidth - 1)
+  var x = mx - labelWidth
+  if (x < 0 || x > barW)
+    return null
+  var hour = Math.floor((my - topPad) / rowHeight)
+  if (hour < 0 || hour >= rows.length)
+    return null
+  var row = rows[hour]
+  var rel = x / barW
+  var slices = row.slices || []
+  for (var i = 0; i < slices.length; ++i) {
+    var s = slices[i]
+    if (rel >= s.startFrac && rel <= s.endFrac) {
+      return {
+        hour: hour,
+        index: i,
+        slice: s,
+        row: row,
+      }
+    }
+  }
+  return null
+}
+
 function build(segments, categories, filter, fallbackColor) {
   fallbackColor = fallbackColor || "#7aa2f7"
   var colors = {}
@@ -120,5 +154,6 @@ if (typeof module !== "undefined" && module.exports) {
     build: build,
     matchesFilter: matchesFilter,
     hourLabel: hourLabel,
+    sliceAt: sliceAt,
   }
 }

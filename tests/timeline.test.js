@@ -48,6 +48,26 @@ assert.strictEqual(filtered.rows[10].slices[0].id, "AI>Coding Agents")
 const childFiltered = Timeline.build(segments, categories, "AI>Coding Agents")
 assert.ok(Math.abs(childFiltered.total - 4200) < 1e-9)
 
+// Hit testing is per category slice, not the whole hour row.
+const geo = { width: 200, height: 244, label: 22, top: 2, bottom: 2 }
+const hitHour9 = Timeline.sliceAt(model, 22 + 88, 2 + 9 * 10 + 5,
+  geo.width, geo.height, geo.label, geo.top, geo.bottom)
+assert.strictEqual(hitHour9.hour, 9)
+assert.strictEqual(hitHour9.slice.id, "AI>Coding Agents")
+const hitHour10Ai = Timeline.sliceAt(model, 22 + 44, 2 + 10 * 10 + 5,
+  geo.width, geo.height, geo.label, geo.top, geo.bottom)
+assert.strictEqual(hitHour10Ai.hour, 10)
+assert.strictEqual(hitHour10Ai.slice.id, "AI>Coding Agents")
+const hitHour10Web = Timeline.sliceAt(model, 22 + 150, 2 + 10 * 10 + 5,
+  geo.width, geo.height, geo.label, geo.top, geo.bottom)
+assert.strictEqual(hitHour10Web.slice.id, "Browsing>General Web")
+assert.strictEqual(Timeline.sliceAt(model, 22 + 170, 2 + 9 * 10 + 5,
+  geo.width, geo.height, geo.label, geo.top, geo.bottom), null)
+assert.strictEqual(Timeline.sliceAt(model, 10, 2 + 9 * 10 + 5,
+  geo.width, geo.height, geo.label, geo.top, geo.bottom), null)
+assert.strictEqual(Timeline.sliceAt(model, 40, 2 + 0 * 10 + 5,
+  geo.width, geo.height, geo.label, geo.top, geo.bottom), null)
+
 const empty = Timeline.build([], categories, "")
 assert.strictEqual(empty.total, 0)
 assert.strictEqual(empty.maxSeconds, 0)

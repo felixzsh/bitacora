@@ -270,23 +270,18 @@ BarWidget {
         return (Number(bar.seconds) || 0) > 0 ? 0.52 : 0.22
     }
 
-    function timelineTooltipText(row) {
-        if (!row)
+    function timelineTooltipText(info) {
+        if (!info || !info.slice || !info.row)
             return ""
-        var lines = [Format.hourShort(row.hour) + ":00 – "
-            + Format.hourShort((row.hour + 1) % 24) + ":00"]
-        if (!(Number(row.seconds) > 0)) {
-            lines.push(strings.t("chart.noActivity"))
-            return lines.join("\n")
-        }
-        lines.push(root.fmtDuration(row.seconds))
-        var slices = row.slices || []
-        var limit = Math.min(slices.length, 4)
-        for (var i = 0; i < limit; ++i)
-            lines.push(Format.safeText(slices[i].label, 34) + " · "
-                + root.fmtDuration(slices[i].seconds))
-        if (slices.length > limit)
-            lines.push("+" + (slices.length - limit))
+        var slice = info.slice
+        var row = info.row
+        var pct = Number(row.seconds) > 0
+            ? Math.round(slice.seconds / row.seconds * 100) : 0
+        var lines = [Format.hourShort(info.hour) + ":00 – "
+            + Format.hourShort((info.hour + 1) % 24) + ":00"]
+        lines.push(Format.safeText(slice.label, 36))
+        lines.push(root.fmtDuration(slice.seconds) + " · "
+            + root.fmtNum(pct) + "%")
         return lines.join("\n")
     }
 
@@ -1471,24 +1466,30 @@ BarWidget {
                         readonly property real barGap: Style.space(3)
                         readonly property real rowHeight: Math.max(1,
                             (height - topPad - bottomPad) / 24)
-                        readonly property int hoveredHour: timelineMouse.containsMouse
-                            ? Math.max(0, Math.min(23,
-                                Math.floor((timelineMouse.mouseY - topPad)
-                                    / rowHeight)))
-                            : -1
-                        readonly property var hoveredRow:
-                            hoveredHour >= 0 && root.timelineModel
-                                ? root.timelineModel.rows[hoveredHour] : null
+                        readonly property var hoveredSlice:
+                            timelineMouse.containsMouse
+                                ? Timeline.sliceAt(root.timelineModel,
+                                    timelineMouse.mouseX,
+                                    timelineMouse.mouseY,
+                                    width, height, labelWidth,
+                                    topPad, bottomPad)
+                                : null
+                        readonly property int hoveredHour: hoveredSlice
+                            ? hoveredSlice.hour : -1
+                        readonly property int hoveredSliceIndex: hoveredSlice
+                            ? hoveredSlice.index : -1
 
                         Canvas {
                             id: timelineCanvas
                             anchors.fill: parent
                             property var model: root.timelineModel
                             property int hoveredHour: timelineView.hoveredHour
+                            property int hoveredSliceIndex: timelineView.hoveredSliceIndex
                             property color track: root.trackColor
                             property color ink: root.textColor
                             onModelChanged: requestPaint()
                             onHoveredHourChanged: requestPaint()
+                            onHoveredSliceIndexChanged: requestPaint()
                             onTrackChanged: requestPaint()
                             onInkChanged: requestPaint()
                             onWidthChanged: requestPaint()
@@ -1522,14 +1523,11 @@ BarWidget {
                                     ctx.lineTo(gx, height - bottom)
                                     ctx.stroke()
                                 }
+                                var anyHover = hoveredHour >= 0
+                                    && hoveredSliceIndex >= 0
                                 for (i = 0; i < rows.length; ++i) {
                                     var row = rows[i] || {}
                                     var rowY = top + i * rowh
-                                    if (i === hoveredHour) {
-                                        ctx.fillStyle = ink
-                                        ctx.globalAlpha = 0.06
-                                        ctx.fillRect(0, rowY, width, rowh)
-                                    }
                                     var y = rowY + (rowh - barH) / 2
                                     ctx.fillStyle = track
                                     ctx.globalAlpha = 1
@@ -1540,10 +1538,23 @@ BarWidget {
                                         var sw = (s.endFrac - s.startFrac)
                                             * barW
                                         if (sw <= 0) continue
+                                        var isHovered = i === hoveredHour
+                                            && j === hoveredSliceIndex
+                                        var sx = barX + s.startFrac * barW
+                                        var drawW = Math.max(1, sw)
                                         ctx.fillStyle = s.color
-                                        ctx.globalAlpha = 0.88
-                                        ctx.fillRect(barX + s.startFrac * barW,
-                                            y, Math.max(1, sw), barH)
+                                        ctx.globalAlpha = anyHover
+                                            ? (isHovered ? 1.0 : 0.42)
+                                            : 0.88
+                                        ctx.fillRect(sx, y, drawW, barH)
+                                        if (isHovered && drawW >= 2) {
+                                            ctx.globalAlpha = 0.9
+                                            ctx.strokeStyle = ink
+                                            ctx.lineWidth = 1
+                                            ctx.strokeRect(sx + 0.5,
+                                                y + 0.5, drawW - 1,
+                                                barH - 1)
+                                        }
                                     }
                                 }
                                 ctx.globalAlpha = 1
@@ -1578,7 +1589,7 @@ BarWidget {
                         }
 
                         PanelToolTip {
-                            visible: timelineView.hoveredRow !== null
+                            visible: timelineView.hoveredSlice !== null
                             delay: 0
                             fontFamily: Style.font.family
                             width: Style.space(200)
@@ -1594,7 +1605,7 @@ BarWidget {
                             }
                             text: visible
                                 ? root.timelineTooltipText(
-                                    timelineView.hoveredRow)
+                                    timelineView.hoveredSlice)
                                 : ""
                         }
                     }
