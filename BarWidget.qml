@@ -22,7 +22,6 @@ BarWidget {
     readonly property bool iconOnly: root.settingBool("iconOnly", false)
 
     property bool popupOpen: false
-    property bool editorOpen: false
     property var insightCards: []
     property var insightLastKeys: []
     readonly property bool opened: popupOpen
@@ -60,8 +59,6 @@ BarWidget {
     onPopupOpenChanged: {
         if (root.service)
             root.service.panelOpen = root.popupOpen
-        if (!root.popupOpen)
-            root.editorOpen = false
         if (root.popupOpen)
             root.refreshInsights()
     }
@@ -85,7 +82,6 @@ BarWidget {
         id: strings
         directory: Qt.resolvedUrl("i18n")
     }
-    readonly property var uiStrings: strings
 
     readonly property color textColor: Commons.Color.popups.text
     readonly property color dimText: Util.alpha(Commons.Color.popups.text, 0.65)
@@ -828,15 +824,12 @@ BarWidget {
         bar: root.bar
         owner: root
         open: root.popupOpen
-        focusTarget: root.editorOpen ? categoryEditor : null
         contentWidth: popup.fittedContentWidth(Style.space(420))
-        contentHeight: popup.fittedContentHeight(root.editorOpen
-            ? categoryEditor.implicitHeight : content.implicitHeight)
+        contentHeight: popup.fittedContentHeight(content.implicitHeight)
 
         Column {
             id: content
             width: parent.width
-            visible: !root.editorOpen
             spacing: Style.space(12)
 
             // ---- Setup / error -----------------------------------------
@@ -1180,50 +1173,13 @@ BarWidget {
                         id: titlesRow
                         width: parent.width
                         height: Math.max(catTitle.implicitHeight,
-                            topModeDropdown.height,
-                            catEditorButton.height, Style.space(28))
+                            topModeDropdown.height, Style.space(28))
 
                         SectionTitle {
                             id: catTitle
                             x: 0
                             anchors.verticalCenter: parent.verticalCenter
                             text: strings.t("panel.categories")
-                        }
-                        Rectangle {
-                            id: catEditorButton
-                            x: vizRow.columnWidth - width
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: Style.space(28)
-                            height: Style.space(28)
-                            radius: 0
-                            color: "transparent"
-                            border.width: 0
-                            Text {
-                                anchors.centerIn: parent
-                                textFormat: Text.PlainText
-                                text: "󰒓"
-                                color: catEditorMouse.containsMouse
-                                    ? root.textColor
-                                    : Util.alpha(Commons.Color.popups.text, 0.50)
-                                font.family: Style.font.family
-                                font.pixelSize: Style.font.subtitle
-                            }
-                            MouseArea {
-                                id: catEditorMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    root.editorOpen = true
-                                    categoryEditor.activate()
-                                    Qt.callLater(function () {
-                                        if (categoryEditor)
-                                            categoryEditor.forceActiveFocus()
-                                        if (typeof popup.beginFocusPrime === "function")
-                                            popup.beginFocusPrime()
-                                    })
-                                }
-                            }
                         }
                         Dropdown {
                             id: topModeDropdown
@@ -1250,16 +1206,6 @@ BarWidget {
                             onChanged: function(value) {
                                 root.listMode = value
                             }
-                        }
-                        PanelToolTip {
-                            visible: catEditorMouse.containsMouse
-                            delay: 450
-                            fontFamily: Style.font.family
-                            x: Math.max(0, Math.min(titlesRow.width - width,
-                                catEditorButton.x
-                                    + (catEditorButton.width - width) / 2))
-                            y: -height - Style.space(4)
-                            text: strings.t("editor.open")
                         }
                     }
 
@@ -1923,19 +1869,6 @@ BarWidget {
                 }
             }
 
-        }
-
-        CategoryEditor {
-            id: categoryEditor
-            visible: root.editorOpen
-            width: parent.width
-            service: root.service
-            strings: root.uiStrings
-            maxBodyHeight: popup.availableCardHeight > 0
-                ? Math.max(260, Math.min(620,
-                    popup.availableCardHeight - Style.space(78)))
-                : 540
-            onCloseRequested: root.editorOpen = false
         }
     }
 }

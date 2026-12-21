@@ -49,13 +49,6 @@ for the ActivityWatch server.
   the day), and back. The three cards under the chart rotate randomly every
   few seconds through a pool of insights; the yesterday comparison turns green
   with `+` when today is higher and red with `-` when lower.
-- Gear button (top-right of **By category**): switches the whole panel to a
-  visual category editor for ActivityWatch's real categories. It supports
-  multiple category sets, parent + child categories (two levels), regex rules
-  on children (case sensitivity, app/title fields, priority), colors,
-  productivity scores, ignore in Bitacora totals, restore defaults and JSON
-  import/export. The top-left arrow returns to the main panel. Changes are
-  saved to ActivityWatch and apply to the panel on save.
 
 ## Configuration
 
@@ -70,10 +63,11 @@ heartbeat_seconds = 20
 idle_seconds = 180
 ```
 
-There is no local categories file. Bitacora reads the active categories
-straight from ActivityWatch's server settings (`/api/0/settings`), the same
-data the ActivityWatch WebUI edits. Edit them with the panel's gear editor or
-with ActivityWatch itself:
+There is no local categories file. Bitacora only reads the active categories
+from ActivityWatch's server settings (`/api/0/settings`). Categories are
+managed by ActivityWatch, not Bitacora: edit them in the ActivityWatch Web UI
+or through the ActivityWatch REST API (`GET /api/0/settings`,
+`POST /api/0/settings/<key>`):
 
 - Supports `category_sets` with `active_set_ids` (first set wins, primary
   `tombstones` hide secondary names), legacy `classes`, and the shipped
@@ -90,9 +84,8 @@ with ActivityWatch itself:
   category path wins when no explicit integer `priority`/`weight` is set.
 - `data.color` sets the category color (inherited from a parent when absent);
   `data.score` stores the productivity score.
-- The optional `data.ignore: true` extension (the editor's "Ignore in Bitacora
-  totals" toggle) drops matching time from Bitacora's totals; AFK time is
-  always excluded.
+- The optional `data.ignore: true` extension drops matching time from
+  Bitacora's totals; AFK time is always excluded.
 - The category named `Uncategorized` is the fallback for unmatched windows.
 
 ## Data

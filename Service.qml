@@ -49,16 +49,6 @@ Item {
     property string stderrText: ""
     property double lastUpdated: 0
 
-    // ActivityWatch's own category settings, edited from the panel.
-    signal categoriesLoaded()
-    signal categoriesSaved()
-    property var awSettings: null
-    property bool categoriesLoading: false
-    property bool categoriesSaving: false
-    property string categoriesError: ""
-    property string categoriesStdout: ""
-    property string categoriesStderr: ""
-
     readonly property bool ready: report !== null
     readonly property bool available: !!report && report.available === true
     readonly property var today: report && report.today ? report.today : null
@@ -144,38 +134,6 @@ Item {
         root.refresh()
     }
 
-    function loadAwSettings() {
-        if (categoryProc.running)
-            return
-        root.categoriesLoading = true
-        root.categoriesError = ""
-        root.categoriesStdout = ""
-        root.categoriesStderr = ""
-        categoryProc.command = [
-            "/bin/bash", "-c", 'bin="$1"; shift; exec "$bin" "$@"',
-            "bitacora", root.binPath, "categories", "get",
-            "--config", root.configPath
-        ]
-        categoryProc.running = true
-    }
-
-    function saveAwSettings(payload) {
-        if (categoryProc.running)
-            return
-        root.categoriesSaving = true
-        root.categoriesError = ""
-        root.categoriesStdout = ""
-        root.categoriesStderr = ""
-        var data = typeof payload === "string"
-            ? payload : JSON.stringify(payload)
-        categoryProc.command = [
-            "/bin/bash", "-c", 'bin="$1"; shift; exec "$bin" "$@"',
-            "bitacora", root.binPath, "categories", "save",
-            "--config", root.configPath, "--data", data
-        ]
-        categoryProc.running = true
-    }
-
     function refresh() {
         if (proc.running) {
             root.pendingRefresh = true
@@ -221,45 +179,6 @@ Item {
         running: true
         triggeredOnStart: true
         onTriggered: root.refresh()
-    }
-
-    Process {
-        id: categoryProc
-        running: false
-        command: []
-        stdout: StdioCollector {
-            waitForEnd: true
-            onStreamFinished: root.categoriesStdout = String(text || "")
-        }
-        stderr: StdioCollector {
-            waitForEnd: true
-            onStreamFinished: root.categoriesStderr = String(text || "")
-        }
-        onExited: function (exitCode) {
-            var saving = root.categoriesSaving
-            root.categoriesLoading = false
-            root.categoriesSaving = false
-            if (exitCode === 0) {
-                try {
-                    var parsed = JSON.parse(root.categoriesStdout)
-                    if (parsed && typeof parsed === "object") {
-                        root.awSettings = parsed
-                        root.categoriesError = ""
-                        if (saving) root.categoriesSaved()
-                        else root.categoriesLoaded()
-                    } else {
-                        root.categoriesError = "invalid settings response"
-                    }
-                } catch (e) {
-                    root.categoriesError = "invalid settings response"
-                }
-            } else {
-                var msg = root.categoriesStderr.trim()
-                root.categoriesError = msg.length > 0
-                    ? msg
-                    : "bitacora categories exited with " + exitCode
-            }
-        }
     }
 
     Process {
