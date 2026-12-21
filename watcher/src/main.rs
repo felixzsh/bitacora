@@ -233,7 +233,7 @@ fn server_for(cfg: &Config, opts: &Opts) -> String {
         .unwrap_or_else(|| cfg.general.server.clone())
 }
 
-fn ensure_wayland_display() {
+pub(crate) fn ensure_wayland_display() {
     if std::env::var("WAYLAND_DISPLAY")
         .map(|v| !v.trim().is_empty())
         .unwrap_or(false)
@@ -324,7 +324,12 @@ fn run_watch(opts: &Opts) -> Result<(), String> {
         }
 
         if let Some(hypr) = &hyprland {
-            if idle_handle.is_none() && cfg.general.idle_seconds > 0 {
+            let idle_finished =
+                idle_handle.as_ref().map_or(true, |handle| handle.is_finished());
+            if idle_finished && cfg.general.idle_seconds > 0 {
+                if let Some(handle) = idle_handle.take() {
+                    let _ = handle.join();
+                }
                 let aw_clone = aw.clone();
                 let bucket = afk_bucket_id.clone();
                 let host_clone = host.clone();

@@ -69,6 +69,7 @@ if "$server_running"; then
   say "An ActivityWatch server already answers on :5600; leaving it alone"
   rm -f "$UNIT_DIR/$SERVER_UNIT"
   wants_line=""
+  after_server=""
 else
   say "Writing $SERVER_UNIT"
   cat > "$UNIT_DIR/$SERVER_UNIT" <<EOF
@@ -85,15 +86,16 @@ RestartSec=3
 [Install]
 WantedBy=default.target
 EOF
-  wants_line="Wants=$SERVER_UNIT
-After=graphical-session.target $SERVER_UNIT"
+  wants_line="Wants=$SERVER_UNIT"
+  after_server=" $SERVER_UNIT"
 fi
 
 say "Writing $WATCHER_UNIT"
 cat > "$UNIT_DIR/$WATCHER_UNIT" <<EOF
 [Unit]
 Description=Bitacora watcher (Hyprland windows + idle)
-After=graphical-session.target
+After=graphical-session.target omarchy-hyprland.service${after_server}
+PartOf=graphical-session.target
 ${wants_line}
 StartLimitIntervalSec=60
 StartLimitBurst=10
@@ -106,14 +108,17 @@ RestartSec=5
 Nice=5
 
 [Install]
-WantedBy=default.target
+WantedBy=graphical-session.target
 EOF
 
 systemctl --user daemon-reload
 if ! "$server_running"; then
   systemctl --user enable --now "$SERVER_UNIT"
 fi
+# Reenable so the unit leaves default.target and joins graphical-session.target.
+systemctl --user disable "$WATCHER_UNIT" >/dev/null 2>&1 || true
 systemctl --user enable --now "$WATCHER_UNIT"
+systemctl --user restart "$WATCHER_UNIT"
 
 say "Installed"
 echo "  binary : $BIN"
