@@ -44,8 +44,13 @@ if [[ ! -x "$SERVER_BIN" ]]; then
 fi
 
 say "Building bitacora"
-cargo build --release --manifest-path "$PLUGIN_DIR/watcher/Cargo.toml"
-install -Dm755 "$PLUGIN_DIR/watcher/target/release/bitacora" "$BIN"
+# Keep build artifacts outside the plugin directory: Omarchy's shell watches
+# ~/.config/omarchy/plugins recursively and reloads local plugins on changes.
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/bitacora"
+TARGET_DIR="$CACHE_DIR/cargo-target"
+mkdir -p "$TARGET_DIR"
+CARGO_TARGET_DIR="$TARGET_DIR" cargo build --release --manifest-path "$PLUGIN_DIR/watcher/Cargo.toml"
+install -Dm755 "$TARGET_DIR/release/bitacora" "$BIN"
 
 # --- Config ----------------------------------------------------------------
 mkdir -p "$CONFIG_DIR"
