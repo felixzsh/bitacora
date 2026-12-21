@@ -166,9 +166,7 @@ BarWidget {
     readonly property real ringOuterThickness: Style.space(15)
     readonly property real ringInnerThickness: Style.space(17)
     readonly property real ringGap: Style.space(3)
-    readonly property real timelineHeight: Style.space(288)
-    readonly property real vizBodyHeight: root.listMode === "timeline"
-        ? root.timelineHeight : root.ringSize
+    readonly property real timelineContentHeight: Style.space(288)
     readonly property var sunburstModel: Sunburst.build(
         root.categories, Commons.Color.accent)
     readonly property var sunburstParents: root.sunburstModel.parents
@@ -1163,8 +1161,7 @@ BarWidget {
                     width: parent.width
                     readonly property real gap: Style.space(12)
                     readonly property real columnWidth: (width - gap) / 2
-                    height: titlesRow.height + Style.space(6)
-                        + root.vizBodyHeight
+                    height: titlesRow.height + Style.space(6) + root.ringSize
 
                     Item {
                         id: titlesRow
@@ -1258,7 +1255,7 @@ BarWidget {
                         x: 0
                         y: titlesRow.height + Style.space(6)
                         width: vizRow.columnWidth
-                        height: root.vizBodyHeight
+                        height: root.ringSize
 
                         Item {
                             id: sunburstItem
@@ -1648,133 +1645,177 @@ BarWidget {
                         x: sunburstSlot.width + vizRow.gap
                         y: titlesRow.height + Style.space(6)
                         width: vizRow.columnWidth
-                        height: root.timelineHeight
+                        height: root.ringSize
                         readonly property real labelWidth: Style.space(22)
                         readonly property real topPad: Style.space(2)
                         readonly property real bottomPad: Style.space(2)
                         readonly property real barGap: Style.space(3)
+                        readonly property real contentHeight: root.timelineContentHeight
+                        readonly property real barsWidth: Math.max(1,
+                            width - Style.space(6))
                         readonly property real rowHeight: Math.max(1,
-                            (height - topPad - bottomPad) / 24)
-                        readonly property var hoveredSlice:
-                            timelineMouse.containsMouse
-                                ? Timeline.sliceAt(root.timelineModel,
-                                    timelineMouse.mouseX,
-                                    timelineMouse.mouseY,
-                                    width, height, labelWidth,
-                                    topPad, bottomPad)
-                                : null
+                            (contentHeight - topPad - bottomPad) / 24)
+                        readonly property var hoveredSlice: {
+                            if (!timelineHover.hovered)
+                                return null
+                            var p = timelineHover.point.position
+                            return Timeline.sliceAt(root.timelineModel,
+                                p.x, p.y + timelineFlick.contentY,
+                                barsWidth, contentHeight, labelWidth,
+                                topPad, bottomPad)
+                        }
                         readonly property int hoveredHour: hoveredSlice
                             ? hoveredSlice.hour : -1
                         readonly property int hoveredSliceIndex: hoveredSlice
                             ? hoveredSlice.index : -1
 
-                        Canvas {
-                            id: timelineCanvas
+                        HoverHandler {
+                            id: timelineHover
+                        }
+
+                        Flickable {
+                            id: timelineFlick
                             anchors.fill: parent
-                            property var model: root.timelineModel
-                            property int hoveredHour: timelineView.hoveredHour
-                            property int hoveredSliceIndex: timelineView.hoveredSliceIndex
-                            property color track: root.trackColor
-                            property color ink: root.textColor
-                            onModelChanged: requestPaint()
-                            onHoveredHourChanged: requestPaint()
-                            onHoveredSliceIndexChanged: requestPaint()
-                            onTrackChanged: requestPaint()
-                            onInkChanged: requestPaint()
-                            onWidthChanged: requestPaint()
-                            onHeightChanged: requestPaint()
-                            onPaint: {
-                                var ctx = getContext("2d")
-                                ctx.clearRect(0, 0, width, height)
-                                var rows = model && model.rows
-                                    ? model.rows : []
-                                if (rows.length === 0)
-                                    return
-                                var labelW = timelineView.labelWidth
-                                var barX = labelW
-                                var barW = Math.max(1, width - labelW - 1)
-                                var top = timelineView.topPad
-                                var bottom = timelineView.bottomPad
-                                var rowh = (height - top - bottom)
-                                    / rows.length
-                                var barH = Math.max(2,
-                                    rowh - timelineView.barGap)
-                                var i
-                                var fracs = [0.25, 0.5, 0.75, 1]
-                                ctx.globalAlpha = 1
-                                ctx.strokeStyle = track
-                                ctx.lineWidth = 1
-                                for (i = 0; i < fracs.length; ++i) {
-                                    var gx = Math.round(barX
-                                        + barW * fracs[i]) + 0.5
-                                    ctx.beginPath()
-                                    ctx.moveTo(gx, top)
-                                    ctx.lineTo(gx, height - bottom)
-                                    ctx.stroke()
+                            contentWidth: width
+                            contentHeight: timelineView.contentHeight
+                            boundsBehavior: Flickable.StopAtBounds
+                            flickableDirection: Flickable.VerticalFlick
+                            clip: true
+
+                            ScrollBar.vertical: ScrollBar {
+                                policy: ScrollBar.AsNeeded
+                                width: Style.space(4)
+                                contentItem: Rectangle {
+                                    implicitWidth: Style.space(3)
+                                    radius: width / 2
+                                    color: Util.alpha(Commons.Color.popups.text, 0.35)
                                 }
-                                var anyHover = hoveredHour >= 0
-                                    && hoveredSliceIndex >= 0
-                                for (i = 0; i < rows.length; ++i) {
-                                    var row = rows[i] || {}
-                                    var rowY = top + i * rowh
-                                    var y = rowY + (rowh - barH) / 2
-                                    ctx.fillStyle = track
-                                    ctx.globalAlpha = 1
-                                    ctx.fillRect(barX, y, barW, barH)
-                                    var slices = row.slices || []
-                                    for (var j = 0; j < slices.length; ++j) {
-                                        var s = slices[j]
-                                        var sw = (s.endFrac - s.startFrac)
-                                            * barW
-                                        if (sw <= 0) continue
-                                        var isHovered = i === hoveredHour
-                                            && j === hoveredSliceIndex
-                                        var sx = barX + s.startFrac * barW
-                                        var drawW = Math.max(1, sw)
-                                        ctx.fillStyle = s.color
-                                        ctx.globalAlpha = anyHover
-                                            ? (isHovered ? 1.0 : 0.42)
-                                            : 0.88
-                                        ctx.fillRect(sx, y, drawW, barH)
-                                        if (isHovered && drawW >= 2) {
-                                            ctx.globalAlpha = 0.9
-                                            ctx.strokeStyle = ink
-                                            ctx.lineWidth = 1
-                                            ctx.strokeRect(sx + 0.5,
-                                                y + 0.5, drawW - 1,
-                                                barH - 1)
+                                background: Item {}
+                            }
+
+                            Item {
+                                width: timelineView.barsWidth
+                                height: timelineView.contentHeight
+
+                                Canvas {
+                                    id: timelineCanvas
+                                    anchors.fill: parent
+                                    property var model: root.timelineModel
+                                    property int hoveredHour: timelineView.hoveredHour
+                                    property int hoveredSliceIndex:
+                                        timelineView.hoveredSliceIndex
+                                    property color track: root.trackColor
+                                    property color ink: root.textColor
+                                    onModelChanged: requestPaint()
+                                    onHoveredHourChanged: requestPaint()
+                                    onHoveredSliceIndexChanged: requestPaint()
+                                    onTrackChanged: requestPaint()
+                                    onInkChanged: requestPaint()
+                                    onWidthChanged: requestPaint()
+                                    onHeightChanged: requestPaint()
+                                    onPaint: {
+                                        var ctx = getContext("2d")
+                                        ctx.clearRect(0, 0, width, height)
+                                        var rows = model && model.rows
+                                            ? model.rows : []
+                                        if (rows.length === 0)
+                                            return
+                                        var labelW = timelineView.labelWidth
+                                        var barX = labelW
+                                        var barW = Math.max(1,
+                                            width - labelW - 1)
+                                        var top = timelineView.topPad
+                                        var bottom = timelineView.bottomPad
+                                        var rowh = (height - top - bottom)
+                                            / rows.length
+                                        var barH = Math.max(2,
+                                            rowh - timelineView.barGap)
+                                        var i
+                                        var fracs = [0.25, 0.5, 0.75, 1]
+                                        ctx.globalAlpha = 1
+                                        ctx.strokeStyle = track
+                                        ctx.lineWidth = 1
+                                        for (i = 0; i < fracs.length; ++i) {
+                                            var gx = Math.round(barX
+                                                + barW * fracs[i]) + 0.5
+                                            ctx.beginPath()
+                                            ctx.moveTo(gx, top)
+                                            ctx.lineTo(gx, height - bottom)
+                                            ctx.stroke()
                                         }
+                                        var anyHover = hoveredHour >= 0
+                                            && hoveredSliceIndex >= 0
+                                        for (i = 0; i < rows.length; ++i) {
+                                            var row = rows[i] || {}
+                                            var rowY = top + i * rowh
+                                            var y = rowY + (rowh - barH) / 2
+                                            ctx.fillStyle = track
+                                            ctx.globalAlpha = 1
+                                            ctx.fillRect(barX, y, barW, barH)
+                                            var slices = row.slices || []
+                                            for (var j = 0;
+                                                    j < slices.length; ++j) {
+                                                var s = slices[j]
+                                                var sw = (s.endFrac
+                                                    - s.startFrac) * barW
+                                                if (sw <= 0) continue
+                                                var isHovered =
+                                                    i === hoveredHour
+                                                    && j === hoveredSliceIndex
+                                                var sx = barX
+                                                    + s.startFrac * barW
+                                                var drawW = Math.max(1, sw)
+                                                ctx.fillStyle = s.color
+                                                ctx.globalAlpha = anyHover
+                                                    ? (isHovered
+                                                        ? 1.0 : 0.42)
+                                                    : 0.88
+                                                ctx.fillRect(sx, y,
+                                                    drawW, barH)
+                                                if (isHovered
+                                                        && drawW >= 2) {
+                                                    ctx.globalAlpha = 0.9
+                                                    ctx.strokeStyle = ink
+                                                    ctx.lineWidth = 1
+                                                    ctx.strokeRect(
+                                                        sx + 0.5,
+                                                        y + 0.5,
+                                                        drawW - 1,
+                                                        barH - 1)
+                                                }
+                                            }
+                                        }
+                                        ctx.globalAlpha = 1
                                     }
                                 }
-                                ctx.globalAlpha = 1
-                            }
-                        }
 
-                        Repeater {
-                            model: 24
-                            Text {
-                                visible: index % 2 === 0
-                                x: 0
-                                y: timelineView.topPad
-                                    + index * timelineView.rowHeight
-                                width: timelineView.labelWidth
-                                    - Style.space(4)
-                                height: timelineView.rowHeight
-                                verticalAlignment: Text.AlignVCenter
-                                horizontalAlignment: Text.AlignRight
-                                textFormat: Text.PlainText
-                                text: Format.hourShort(index)
-                                color: timelineView.hoveredHour === index
-                                    ? root.textColor : root.dimText
-                                font.family: Style.font.family
-                                font.pixelSize: Style.font.caption
+                                Repeater {
+                                    model: 24
+                                    Text {
+                                        visible: index % 2 === 0
+                                        x: 0
+                                        y: timelineView.topPad
+                                            + index * timelineView.rowHeight
+                                        width: timelineView.labelWidth
+                                            - Style.space(4)
+                                        height: timelineView.rowHeight
+                                        verticalAlignment: Text.AlignVCenter
+                                        horizontalAlignment: Text.AlignRight
+                                        textFormat: Text.PlainText
+                                        text: Format.hourShort(index)
+                                        color: timelineView.hoveredHour
+                                                === index
+                                            ? root.textColor : root.dimText
+                                        font.family: Style.font.family
+                                        font.pixelSize: Style.font.caption
+                                    }
+                                }
                             }
-                        }
 
-                        MouseArea {
-                            id: timelineMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
+                            WheelScroll {
+                                flickable: timelineFlick
+                                stepHeight: Style.space(24)
+                            }
                         }
 
                         PanelToolTip {
@@ -1787,6 +1828,7 @@ BarWidget {
                                 var rowY = timelineView.topPad
                                     + Math.max(0, timelineView.hoveredHour)
                                         * timelineView.rowHeight
+                                    - timelineFlick.contentY
                                 return rowY > height + Style.space(40)
                                     ? rowY - height - Style.space(4)
                                     : rowY + timelineView.rowHeight
