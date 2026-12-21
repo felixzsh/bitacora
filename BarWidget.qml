@@ -1923,20 +1923,6 @@ BarWidget {
                 }
             }
 
-            // ---- Footer ------------------------------------------------
-            Text {
-                visible: root.dataVisible && !!root.stats
-                    && Number(root.stats.afk_seconds) > 0
-                width: parent.width
-                textFormat: Text.PlainText
-                text: root.stats
-                    ? strings.t("panel.afkTime").arg(
-                        root.fmtDuration(root.stats.afk_seconds))
-                    : ""
-                color: root.dimText
-                font.family: Style.font.family
-                font.pixelSize: Style.font.caption
-            }
         }
 
         CategoryEditor {
