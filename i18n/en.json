@@ -140,5 +140,6 @@
   "insights.last7Days": "Last 7 days",
   "insights.avgPerDay": "avg %1 / day",
   "insights.activeDays": "Active days",
-  "insights.busiestDay": "Busiest day"
+  "insights.busiestDay": "Busiest day",
+  "insights.productivityScore": "Productivity score"
 }

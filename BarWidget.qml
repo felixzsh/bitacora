@@ -249,9 +249,9 @@ BarWidget {
         var v = Number(value) || 0
         var rounded = Math.round(v * 10) / 10
         var text = Math.abs(rounded).toFixed(1)
-        if (rounded > 0) return "P +" + text
-        if (rounded < 0) return "P -" + text
-        return "P 0.0"
+        if (rounded > 0) return "+" + text
+        if (rounded < 0) return "-" + text
+        return "0.0"
     }
 
     function dayShort(dateStr) {
@@ -1480,11 +1480,19 @@ BarWidget {
                                 }
                             }
 
-                            Column {
+                            Item {
+                                id: centerBox
+                                z: 2
                                 anchors.centerIn: sunburstCanvas
-                                spacing: 1
+                                width: Math.max(totalText.implicitWidth,
+                                    scoreBox.width)
+                                height: totalText.implicitHeight + 1
+                                    + scoreBox.height
 
                                 Text {
+                                    id: totalText
+                                    anchors.top: parent.top
+                                    anchors.horizontalCenter: parent.horizontalCenter
                                     textFormat: Text.PlainText
                                     text: root.fmtDuration(root.statsTotal)
                                     color: root.textColor
@@ -1492,18 +1500,45 @@ BarWidget {
                                     font.pixelSize: Style.font.body
                                     font.bold: true
                                 }
-                                Text {
-                                    visible: root.statsTotal > 0
-                                    textFormat: Text.PlainText
-                                    text: root.productivityText(
-                                        root.productivityScore)
-                                    color: root.productivityScore > 0
-                                        ? "#9ece6a"
-                                        : (root.productivityScore < 0
-                                            ? "#f7768e" : root.dimText)
-                                    font.family: Style.font.family
-                                    font.pixelSize: Style.font.caption
-                                    font.bold: true
+
+                                Item {
+                                    id: scoreBox
+                                    anchors.top: totalText.bottom
+                                    anchors.topMargin: 1
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    width: scoreText.implicitWidth
+                                    height: scoreText.implicitHeight
+
+                                    Text {
+                                        id: scoreText
+                                        anchors.fill: parent
+                                        textFormat: Text.PlainText
+                                        text: root.productivityText(
+                                            root.productivityScore)
+                                        color: root.productivityScore > 0
+                                            ? "#9ece6a"
+                                            : (root.productivityScore < 0
+                                                ? "#f7768e" : root.dimText)
+                                        font.family: Style.font.family
+                                        font.pixelSize: Style.font.caption
+                                        font.bold: true
+                                    }
+                                    MouseArea {
+                                        id: scoreMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                    }
+                                    PanelToolTip {
+                                        visible: scoreMouse.containsMouse
+                                        delay: 250
+                                        fontFamily: Style.font.family
+                                        x: (scoreBox.width - width) / 2
+                                        y: scoreBox.height + Style.space(4)
+                                        text: visible
+                                            ? strings.t(
+                                                "insights.productivityScore")
+                                            : ""
+                                    }
                                 }
                             }
 
