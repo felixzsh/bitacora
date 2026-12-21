@@ -1,8 +1,8 @@
 # Bitacora configuration
 # Location: ~/.config/bitacora/config.toml
 #
-# Categories are read from and edited in ActivityWatch's server settings
-# (gear editor in the panel or ActivityWatch's own WebUI).
+# Categories are managed in ActivityWatch's server settings (Web UI or REST API)
+# and only read by Bitacora.
 #
 # Restart the watcher after changing [general]:
 #   systemctl --user restart bitacora-watcher.service
