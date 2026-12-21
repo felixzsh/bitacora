@@ -1,0 +1,107 @@
+{
+  "buckets": {
+    "window": {
+      "id": "aw-watcher-window_omarchy-pad",
+      "type": "currentwindow",
+      "client": "aw-watcher-window",
+      "hostname": "omarchy-pad",
+      "created": "2026-12-20T08:00:00-06:00",
+      "events": [
+        {"timestamp": "2026-12-20T08:30:00-06:00", "duration": 1800.0, "data": {"app": "herdr-app", "title": "herdr — bitacora"}},
+        {"timestamp": "2026-12-20T09:00:00-06:00", "duration": 420.0, "data": {"app": "code", "title": "main.py - aw-nextblock - Visual Studio Code"}},
+        {"timestamp": "2026-12-20T10:00:00-06:00", "duration": 600.0, "data": {"app": "zen-browser", "title": "GitHub - felixzsh/bitacora"}},
+        {"timestamp": "2026-12-20T10:30:00-06:00", "duration": 300.0, "data": {"app": "obsidian", "title": "Notas - Obsidian"}},
+        {"timestamp": "2026-12-20T13:00:00-06:00", "duration": 600.0, "data": {"app": "code", "title": "report.rs - activity-tracker - Visual Studio Code"}},
+        {"timestamp": "2026-12-20T14:00:00-06:00", "duration": 900.0, "data": {"app": "slack", "title": "Discord | General | Testing"}}
+      ]
+    },
+    "afk": {
+      "id": "aw-watcher-afk_omarchy-pad",
+      "type": "afkstatus",
+      "client": "aw-watcher-afk",
+      "hostname": "omarchy-pad",
+      "created": "2026-12-20T08:00:00-06:00",
+      "events": [
+        {"timestamp": "2026-12-20T08:00:00-06:00", "duration": 15600.0, "data": {"status": "not-afk"}},
+        {"timestamp": "2026-12-20T12:20:00-06:00", "duration": 1260.0, "data": {"status": "afk"}},
+        {"timestamp": "2026-12-20T12:41:00-06:00", "duration": 8340.0, "data": {"status": "not-afk"}}
+      ]
+    },
+    "web": {
+      "id": "aw-watcher-web-chrome_omarchy-pad",
+      "type": "web.tab.current",
+      "client": "aw-client-web",
+      "hostname": "omarchy-pad",
+      "created": "2026-12-20T08:00:00-06:00",
+      "events": [
+        {"timestamp": "2026-12-20T10:05:00-06:00", "duration": 900.0, "data": {"url": "https://docs.activitywatch.net/en/latest/watchers.html", "title": "Watchers - ActivityWatch", "audible": false, "incognito": false}},
+        {"timestamp": "2026-12-20T10:25:00-06:00", "duration": 900.0, "data": {"url": "https://github.com/felixzsh/bitacora", "title": "GitHub - felixzsh/bitacora", "audible": false, "incognito": false}},
+        {"timestamp": "2026-12-20T10:45:00-06:00", "duration": 600.0, "data": {"url": "https://omarchy.org", "title": "Omarchy", "audible": false, "incognito": false}},
+        {"timestamp": "2026-12-20T12:10:00-06:00", "duration": 1200.0, "data": {"url": "https://news.ycombinator.com", "title": "Hacker News", "audible": false, "incognito": false}}
+      ]
+    },
+    "editor": {
+      "id": "aw-watcher-vscode_omarchy-pad",
+      "type": "app.editor.activity",
+      "client": "aw-watcher-vscode",
+      "hostname": "omarchy-pad",
+      "created": "2026-12-20T08:00:00-06:00",
+      "events": [
+        {"timestamp": "2026-12-20T09:30:00-06:00", "duration": 900.0, "data": {"project": "activity-tracker", "file": "watcher/src/report.rs", "language": "rust", "branch": "main"}},
+        {"timestamp": "2026-12-20T10:00:00-06:00", "duration": 600.0, "data": {"project": "bitacora", "file": "BarWidget.qml", "language": "qml", "branch": "main"}},
+        {"timestamp": "2026-12-20T12:10:00-06:00", "duration": 1200.0, "data": {"project": "activity-tracker", "file": "tests/mock_report.py", "language": "python", "branch": "main"}},
+        {"timestamp": "2026-12-20T13:00:00-06:00", "duration": 600.0, "data": {"project": "apuntes", "file": "Notas.md", "language": "markdown", "branch": "main"}}
+      ]
+    },
+    "input": {
+      "id": "aw-watcher-input_omarchy-pad",
+      "type": "os.hid.input",
+      "client": "aw-watcher-input",
+      "hostname": "omarchy-pad",
+      "created": "2026-12-20T08:00:00-06:00",
+      "events": [
+        {"timestamp": "2026-12-20T08:05:00-06:00", "duration": 5.0, "data": {"keys": 14, "clicks": 2}},
+        {"timestamp": "2026-12-20T09:10:00-06:00", "duration": 5.0, "data": {"keys": 22, "clicks": 4}},
+        {"timestamp": "2026-12-20T10:00:00-06:00", "duration": 5.0, "data": {"keys": 30, "clicks": 5}},
+        {"timestamp": "2026-12-20T10:15:00-06:00", "duration": 5.0, "data": {"keys": 18, "clicks": 3}},
+        {"timestamp": "2026-12-20T11:00:00-06:00", "duration": 5.0, "data": {"keys": 25, "clicks": 2}},
+        {"timestamp": "2026-12-20T11:20:00-06:00", "duration": 5.0, "data": {"keys": 12, "clicks": 1}},
+        {"timestamp": "2026-12-20T12:18:00-06:00", "duration": 5.0, "data": {"keys": 9, "clicks": 2}},
+        {"timestamp": "2026-12-20T12:21:00-06:00", "duration": 5.0, "data": {"keys": 6, "clicks": 1}},
+        {"timestamp": "2026-12-20T13:05:00-06:00", "duration": 5.0, "data": {"keys": 20, "clicks": 3}},
+        {"timestamp": "2026-12-20T13:40:00-06:00", "duration": 5.0, "data": {"keys": 15, "clicks": 2}},
+        {"timestamp": "2026-12-20T14:00:00-06:00", "duration": 5.0, "data": {"keys": 28, "clicks": 4}},
+        {"timestamp": "2026-12-20T14:30:00-06:00", "duration": 5.0, "data": {"keys": 11, "clicks": 1}}
+      ]
+    },
+    "media": {
+      "id": "aw-watcher-spotify_omarchy-pad",
+      "type": "media.player",
+      "client": "aw-watcher-spotify",
+      "hostname": "omarchy-pad",
+      "created": "2026-12-20T08:00:00-06:00",
+      "events": [
+        {"timestamp": "2026-12-20T08:10:00-06:00", "duration": 600.0, "data": {"player": "spotify", "artist": "Boards of Canada", "title": "Roygbiv", "album": "Music Has the Right to Children"}},
+        {"timestamp": "2026-12-20T09:05:00-06:00", "duration": 900.0, "data": {"player": "spotify", "artist": "Boards of Canada", "title": "Olson", "album": "Music Has the Right to Children"}},
+        {"timestamp": "2026-12-20T10:00:00-06:00", "duration": 720.0, "data": {"player": "spotify", "artist": "Tame Impala", "title": "Let It Happen", "album": "Currents"}},
+        {"timestamp": "2026-12-20T11:00:00-06:00", "duration": 480.0, "data": {"player": "spotify", "artist": "Massive Attack", "title": "Teardrop", "album": "Mezzanine"}},
+        {"timestamp": "2026-12-20T12:10:00-06:00", "duration": 2400.0, "data": {"player": "spotify", "artist": "Nils Frahm", "title": "Says", "album": "Spaces"}},
+        {"timestamp": "2026-12-20T13:00:00-06:00", "duration": 660.0, "data": {"player": "spotify", "artist": "Aphex Twin", "title": "Xtal", "album": "Selected Ambient Works 85-92"}},
+        {"timestamp": "2026-12-20T14:00:00-06:00", "duration": 900.0, "data": {"player": "spotify", "artist": "Nils Frahm", "title": "Near Light", "album": "Spaces"}}
+      ]
+    },
+    "anki": {
+      "id": "aw-watcher-anki_omarchy-pad",
+      "type": "app.anki.review",
+      "client": "aw-watcher-anki",
+      "hostname": "omarchy-pad",
+      "created": "2026-12-20T08:00:00-06:00",
+      "events": [
+        {"timestamp": "2026-12-20T08:40:00-06:00", "duration": 660.0, "data": {"deck": "Japonés::Vocabulario", "cards": 42, "ease": 2.5}},
+        {"timestamp": "2026-12-20T09:40:00-06:00", "duration": 420.0, "data": {"deck": "Japonés::Kanji", "cards": 18, "ease": 2.3}},
+        {"timestamp": "2026-12-20T12:15:00-06:00", "duration": 900.0, "data": {"deck": "Medicina::Farmacología", "cards": 15, "ease": 2.1}},
+        {"timestamp": "2026-12-20T13:20:00-06:00", "duration": 180.0, "data": {"deck": "Japonés::Gramática", "cards": 9, "ease": 2.4}}
+      ]
+    }
+  }
+}

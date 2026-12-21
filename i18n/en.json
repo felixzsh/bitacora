@@ -46,5 +46,10 @@
   "sources.periodTotal": "%1 · total %2",
   "sources.total": "Total",
   "sources.top": "Top",
-  "sources.distinct": "Distinct"
+  "sources.topField": "Top %1",
+  "sources.distinct": "Distinct",
+  "dimensions.app": "app",
+  "dimensions.title": "title",
+  "dimensions.domain": "domain",
+  "dimensions.project": "project"
 }

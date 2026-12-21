@@ -11,6 +11,8 @@ from datetime import date, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 
+import mock_sources
+
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "report.json"
 SOURCES = Path(__file__).resolve().parent / "fixtures" / "sources.json"
 
@@ -625,9 +627,6 @@ def main(argv):
     view, anchor_arg, select_start, select_end = parse_args(argv)
     fixture = json.loads(FIXTURE.read_text())
     catalog = json.loads(SOURCES.read_text())
-    overlays = catalog.get("base_overlays", {})
-    for key, items in overlays.items():
-        fixture.setdefault("today", {})[key] = copy.deepcopy(items)
     today = date.fromisoformat(fixture["date"])
     anchor = anchor_arg or today
     now_hour = (int(fixture["now_ms"]) - int(fixture["day_start_ms"])) // 3_600_000
@@ -692,35 +691,17 @@ def main(argv):
         )
     else:
         fixture["selection"] = None
-    selection = fixture.get("selection")
-    if selection and overlays:
-        today_total = float(fixture["today"].get("total_seconds") or 0)
-        sel_total = float(selection.get("total_seconds") or 0)
-        ratio = sel_total / today_total if today_total > 0 else 0.0
-        for key, items in overlays.items():
-            selection[key] = scale_seconds_items(items, ratio) \
-                if ratio > 0 else []
-    sources_out = []
-    for entry in catalog.get("sources", []):
-        source = copy.deepcopy(entry)
-        if source.get("id") == "focus":
-            sources_out.append(source)
-            continue
-        today_stats = copy.deepcopy(source.pop("today", {}))
-        chart = build_source_chart(
-            source, today_stats, view, anchor, today, now_hour)
-        source["chart"] = chart
-        stats = today_stats
-        if selection:
-            selected_value = selection_source_value(
-                chart, selection, view, anchor)
-            total_value = source_total(source, today_stats)
-            ratio = selected_value / total_value if total_value > 0 else 0.0
-            stats = scale_source_stats(
-                source, today_stats, ratio, selection)
-        source["stats"] = stats
-        sources_out.append(source)
-    fixture["sources"] = sources_out
+    events_data = json.loads(mock_sources.EVENTS.read_text())
+    fixture["sources"] = mock_sources.build_sources(
+        catalog,
+        events_data,
+        today,
+        int(fixture["now_ms"]),
+        int(fixture["day_start_ms"]),
+        view,
+        anchor,
+        fixture.get("selection"),
+    )
     print(json.dumps(fixture, separators=(",", ":")))
 
 
