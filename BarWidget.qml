@@ -142,13 +142,13 @@ BarWidget {
         if (root.categories && root.categories.length > 0)
             out.push({
                 value: "categories",
-                label: strings.t("panel.categories")
+                label: root.viewLabel("categories")
             })
         if (root.activeUnit === "duration" && root.stats
                 && root.stats.segments && root.stats.segments.length > 0)
             out.push({
                 value: "timeline",
-                label: strings.t("panel.dayByHour")
+                label: root.viewLabel("timeline")
             })
         return out
     }
@@ -329,6 +329,20 @@ BarWidget {
         case "anki": return strings.t("sources.label.anki")
         }
         return String(src.label || id)
+    }
+
+    function viewLabel(value) {
+        if (root.currentSource) {
+            var labels = root.currentSource.view_labels || {}
+            var key = labels[value]
+            if (key)
+                return strings.t(String(key))
+        }
+        if (value === "categories")
+            return strings.t("panel.categories")
+        if (value === "timeline")
+            return strings.t("panel.dayByHour")
+        return String(value || "")
     }
 
     function sourceUnitLabel(source) {
@@ -747,7 +761,7 @@ BarWidget {
                 var topValue = Number(topArc.seconds) || 0
                 var topPct = sourceTotal > 0
                     ? Math.round(topValue / sourceTotal * 100) : 0
-                add("srcBreakdown", strings.t("panel.categories"),
+                add("srcBreakdown", root.viewLabel("categories"),
                     Format.safeText(root.categoryLabelFor(topArc), 20),
                     root.formatValue(topValue) + " · "
                         + root.fmtNum(topPct) + "%")

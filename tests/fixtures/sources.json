@@ -80,6 +80,7 @@
       "bucket": "media",
       "unit": "duration",
       "unit_label": "escuchado",
+      "view_labels": {"categories": "views.genres"},
       "field_labels": {
         "player": "Reproductor",
         "artist": "Artista",
