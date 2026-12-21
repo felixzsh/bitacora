@@ -96,25 +96,66 @@ BarWidget {
         ? root.report.today : null
     // Set by clicking a sunburst arc; filters the ranked list only.
     property string categoryFilter: ""
-    // Ranked-list dimension: "apps", "titles" or "timeline".
-    property string listMode: "apps"
+    // Active source: "focus" is the base window/AFK timeline; any other id
+    // comes from report.sources (independent watcher or metric source).
+    property string activeSourceId: "focus"
+    // Ranked-list dimension kept separately for the base and each source.
+    property string baseListMode: "apps"
+    property string sourceListMode: ""
     readonly property var selection: root.service ? root.service.selection : null
-    readonly property var stats: root.selection ? root.selection : root.today
-    onStatsChanged: if (root.report) root.refreshInsights()
-    readonly property var categories: root.stats && root.stats.categories
-        ? root.stats.categories : []
-    readonly property var entries: {
-        var stats = root.stats
-        if (!stats)
-            return []
-        if (root.listMode === "titles")
-            return stats.titles || []
-        return stats.apps || []
+    readonly property var sources: root.report && root.report.sources
+        && root.report.sources.length ? root.report.sources : []
+    readonly property var currentSource: root.findSource(root.activeSourceId)
+    readonly property string listMode: {
+        if (!root.currentSource) {
+            var baseOpts = root.baseListOptions()
+            for (var b = 0; b < baseOpts.length; ++b)
+                if (baseOpts[b].value === root.baseListMode)
+                    return root.baseListMode
+            return "apps"
+        }
+        var opts = root.sourceListOptions(root.currentSource)
+        if (root.sourceListMode.length > 0) {
+            for (var i = 0; i < opts.length; ++i)
+                if (opts[i].value === root.sourceListMode)
+                    return root.sourceListMode
+        }
+        if (opts.length > 0)
+            return String(opts[0].value)
+        return ""
     }
+    readonly property var listOptions: root.currentSource
+        ? root.sourceListOptions(root.currentSource)
+        : root.baseListOptions()
+    readonly property var stats: root.currentSource
+        ? (root.currentSource.stats || null)
+        : (root.selection ? root.selection : root.today)
+    onStatsChanged: if (root.report) root.refreshInsights()
+    onSourcesChanged: {
+        if (root.activeSourceId !== "focus" && !root.currentSource) {
+            root.activeSourceId = "focus"
+            root.categoryFilter = ""
+        }
+    }
+    readonly property var categories: root.currentSource
+        ? root.sourceCategories(root.currentSource)
+        : (root.stats && root.stats.categories ? root.stats.categories : [])
+    readonly property var entries: root.currentSource
+        ? root.sourceEntries(root.currentSource)
+        : root.baseEntries(root.stats)
     readonly property real todayTotal: root.today
         ? Number(root.today.total_seconds || 0) : 0
     readonly property real statsTotal: root.stats
-        ? Number(root.stats.total_seconds || 0) : 0
+        ? Number(root.stats.total !== undefined ? root.stats.total
+            : root.stats.total_seconds) || 0 : 0
+    readonly property string activeUnit: root.currentSource
+        ? String(root.currentSource.unit || "duration") : "duration"
+    readonly property string activeUnitLabel: root.currentSource
+        ? String(root.currentSource.unit_label || "") : ""
+    readonly property string visualTitle: root.currentSource
+        ? String(root.currentSource.breakdown_title
+            || root.currentSource.label || strings.t("panel.categories"))
+        : strings.t("panel.categories")
     readonly property real productivityScore: root.stats
         && root.stats.productivity_score !== undefined
         && root.stats.productivity_score !== null
@@ -138,17 +179,21 @@ BarWidget {
         return out
     }
     readonly property real appRowMax: Math.max(root.maxApp, root.otherSeconds)
-    readonly property var chart: root.report && root.report.chart
-        ? root.report.chart : null
+    readonly property var chart: root.currentSource
+        ? (root.currentSource.chart || null)
+        : (root.report && root.report.chart ? root.report.chart : null)
     readonly property var chartBars: root.chart && root.chart.bars
         ? root.chart.bars : []
     readonly property string chartView: root.chart && root.chart.view
         ? String(root.chart.view)
         : (root.service ? root.service.view : "day")
+    readonly property real chartTotal: root.chart
+        ? Number(root.chart.total !== undefined ? root.chart.total
+            : root.chart.total_seconds) || 0 : 0
     readonly property real chartMax: {
         var max = 0
         for (var i = 0; i < root.chartBars.length; ++i) {
-            var v = Number(root.chartBars[i].seconds) || 0
+            var v = root.chartBarValue(root.chartBars[i])
             if (v > max)
                 max = v
         }
@@ -190,8 +235,7 @@ BarWidget {
         var out = []
         for (var i = 0; i < list.length; ++i) {
             var item = list[i] || {}
-            var rawLabel = root.listMode === "titles"
-                ? String(item.title || "") : String(item.app || "")
+            var rawLabel = String(item.app || "")
             var display = rawLabel.trim().length > 0
                 ? rawLabel : strings.t("panel.untitled")
             var secs = Number(item.seconds) || 0
@@ -239,6 +283,161 @@ BarWidget {
 
     function fmtDuration(sec) {
         return Format.duration(sec, root.fmtNum)
+    }
+
+    function formatValue(value) {
+        if (root.activeUnit === "count")
+            return root.fmtNum(Number(value) || 0)
+        return root.fmtDuration(value)
+    }
+
+    function findSource(id) {
+        if (!id || id === "focus")
+            return null
+        for (var i = 0; i < root.sources.length; ++i) {
+            if (String(root.sources[i].id || "") === String(id))
+                return root.sources[i]
+        }
+        return null
+    }
+
+    function selectSource(id) {
+        id = String(id || "focus")
+        if (root.activeSourceId === id)
+            return
+        root.activeSourceId = id
+        root.categoryFilter = ""
+        root.refreshInsights()
+    }
+
+    function sourceListOptions(source) {
+        var out = []
+        if (!source || !source.stats)
+            return out
+        var lists = source.stats.lists || {}
+        for (var key in lists) {
+            if (!Object.prototype.hasOwnProperty.call(lists, key))
+                continue
+            out.push({
+                value: key,
+                label: String(lists[key].label || key)
+            })
+        }
+        var segments = source.stats.segments || []
+        if (segments.length > 0
+                && String(source.unit || "duration") === "duration")
+            out.push({ value: "timeline", label: strings.t("panel.dayByHour") })
+        return out
+    }
+
+    function baseListOptions() {
+        var out = [
+            { value: "apps", label: strings.t("panel.apps") },
+            { value: "titles", label: strings.t("panel.topTitles") }
+        ]
+        var stats = root.stats
+        if (stats && stats.domains && stats.domains.length > 0)
+            out.push({ value: "domains", label: strings.t("panel.domains") })
+        if (stats && stats.projects && stats.projects.length > 0)
+            out.push({ value: "projects", label: strings.t("panel.projects") })
+        out.push({ value: "timeline", label: strings.t("panel.dayByHour") })
+        return out
+    }
+
+    function setListMode(value) {
+        var next = String(value || "")
+        if (!next)
+            return
+        if (root.currentSource)
+            root.sourceListMode = next
+        else
+            root.baseListMode = next
+    }
+
+    function normalizeEntry(item) {
+        var src = item || {}
+        var by = []
+        var rawBy = src.by_category || []
+        for (var i = 0; i < rawBy.length; ++i) {
+            var b = rawBy[i] || {}
+            by.push({
+                id: String(b.id || ""),
+                label: String(b.label || ""),
+                color: String(b.color || ""),
+                seconds: Number(b.value !== undefined
+                    ? b.value : b.seconds) || 0
+            })
+        }
+        return {
+            app: String(src.app || src.title || src.label || ""),
+            seconds: Number(src.value !== undefined
+                ? src.value : src.seconds) || 0,
+            category: String(src.category || ""),
+            label: String(src.label || ""),
+            color: String(src.color || ""),
+            by_category: by
+        }
+    }
+
+    function baseEntries(stats) {
+        if (!stats)
+            return []
+        var raw
+        if (root.listMode === "titles")
+            raw = stats.titles || []
+        else if (root.listMode === "domains")
+            raw = stats.domains || []
+        else if (root.listMode === "projects")
+            raw = stats.projects || []
+        else
+            raw = stats.apps || []
+        var out = []
+        for (var i = 0; i < raw.length; ++i)
+            out.push(root.normalizeEntry(raw[i]))
+        return out
+    }
+
+    function sourceEntries(source) {
+        if (!source || !source.stats)
+            return []
+        var lists = source.stats.lists || {}
+        var list = lists[root.listMode]
+        if (!list) {
+            var keys = Object.keys(lists)
+            if (keys.length > 0)
+                list = lists[keys[0]]
+        }
+        var items = list && list.items ? list.items : []
+        var out = []
+        for (var i = 0; i < items.length; ++i)
+            out.push(root.normalizeEntry(items[i]))
+        return out
+    }
+
+    function sourceCategories(source) {
+        var breakdown = source && source.stats
+            ? source.stats.breakdown || [] : []
+        var out = []
+        for (var i = 0; i < breakdown.length; ++i) {
+            var item = breakdown[i] || {}
+            var value = Number(item.value !== undefined
+                ? item.value : item.seconds) || 0
+            if (value <= 0)
+                continue
+            out.push({
+                id: String(item.id || ""),
+                label: String(item.label || item.id || ""),
+                color: String(item.color || ""),
+                seconds: value
+            })
+        }
+        return out
+    }
+
+    function chartBarValue(bar) {
+        if (!bar)
+            return 0
+        return Number(bar.value !== undefined ? bar.value : bar.seconds) || 0
     }
 
     function productivityText(value) {
@@ -293,7 +492,7 @@ BarWidget {
     function chartBarOpacity(bar) {
         if (bar.is_future === true)
             return 0.16
-        return (Number(bar.seconds) || 0) > 0 ? 0.52 : 0.22
+        return root.chartBarValue(bar) > 0 ? 0.52 : 0.22
     }
 
     function timelineTooltipText(info) {
@@ -306,7 +505,7 @@ BarWidget {
         var lines = [Format.hourShort(info.hour) + ":00 – "
             + Format.hourShort((info.hour + 1) % 24) + ":00"]
         lines.push(Format.safeText(slice.label, 36))
-        lines.push(root.fmtDuration(slice.seconds) + " · "
+        lines.push(root.formatValue(slice.seconds) + " · "
             + root.fmtNum(pct) + "%")
         return lines.join("\n")
     }
@@ -344,6 +543,60 @@ BarWidget {
                 caption: String(caption || ""),
                 valueColor: color || ""
             })
+        }
+        if (root.currentSource) {
+            var source = root.currentSource
+            var facts = !root.selection && source.stats
+                && source.stats.insights ? source.stats.insights : []
+            if (facts && facts.length > 0) {
+                for (var fi = 0; fi < facts.length; ++fi) {
+                    var fact = facts[fi] || {}
+                    add("src:" + String(fi) + ":" + String(fact.title || ""),
+                        fact.title || "",
+                        fact.value === undefined || fact.value === null
+                            ? "" : fact.value,
+                        fact.caption || "",
+                        fact.valueColor || "")
+                }
+                return out
+            }
+            var sourceTotal = Math.max(0, Number(stats.total !== undefined
+                ? stats.total : stats.total_seconds) || 0)
+            if (sourceTotal > 0)
+                add("srcTotal", strings.t("sources.total"),
+                    root.formatValue(sourceTotal), root.insightContext())
+            var sourceEntries = root.entries || []
+            if (sourceEntries.length > 0) {
+                var first = sourceEntries[0]
+                var listLabel = strings.t("sources.top")
+                var lists = stats.lists || {}
+                if (root.listMode && lists[root.listMode]
+                        && lists[root.listMode].label)
+                    listLabel = String(lists[root.listMode].label)
+                var firstPct = sourceTotal > 0
+                    ? Math.round(Number(first.seconds) / sourceTotal * 100)
+                    : 0
+                add("srcTop", listLabel,
+                    Format.safeText(first.app || "", 20),
+                    root.formatValue(first.seconds) + " · "
+                        + root.fmtNum(firstPct) + "%")
+            }
+            var sourceBreakdown = root.categories || []
+            if (sourceBreakdown.length > 0) {
+                var topArc = root.sunburstParents.length > 0
+                    ? root.sunburstParents[0] : sourceBreakdown[0]
+                var topValue = Number(topArc.seconds) || 0
+                var topPct = sourceTotal > 0
+                    ? Math.round(topValue / sourceTotal * 100) : 0
+                add("srcBreakdown", root.visualTitle,
+                    Format.safeText(root.categoryLabelFor(topArc), 20),
+                    root.formatValue(topValue) + " · "
+                        + root.fmtNum(topPct) + "%")
+            }
+            if (sourceEntries.length > 1)
+                add("srcDistinct", strings.t("sources.distinct"),
+                    root.fmtNum(sourceEntries.length), root.insightContext())
+            return out
         }
         var context = root.insightContext()
         var total = Math.max(0, Number(stats.total_seconds) || 0)
@@ -486,7 +739,8 @@ BarWidget {
         var pct = root.statsTotal > 0
             ? Math.round(arc.seconds / root.statsTotal * 100) : 0
         return Format.safeText(arc.label, 48) + "\n"
-            + root.fmtDuration(arc.seconds) + " · " + root.fmtNum(pct) + "%"
+            + root.formatValue(arc.seconds) + " · "
+            + root.fmtNum(pct) + "%"
     }
 
     function chartTooltipText(bar, index) {
@@ -498,14 +752,14 @@ BarWidget {
                 + Format.hourShort((index + 1) % 24) + ":00"
         else
             label = Format.dateLabel(bar.date, Qt.locale(I18n.formatLocale))
-        var seconds = Number(bar.seconds) || 0
+        var amount = root.chartBarValue(bar)
         var value
-        if (seconds <= 0 && bar.is_future === true)
+        if (amount <= 0 && bar.is_future === true)
             value = strings.t("chart.future")
-        else if (seconds <= 0)
+        else if (amount <= 0)
             value = strings.t("chart.noActivity")
         else
-            value = root.fmtDuration(seconds)
+            value = root.formatValue(amount)
         return label + "\n" + value
     }
 
@@ -978,6 +1232,32 @@ BarWidget {
                     }
                 }
 
+                RowLayout {
+                    visible: root.sources.length > 1
+                    width: parent.width
+                    spacing: Style.space(2)
+
+                    Text {
+                        Layout.alignment: Qt.AlignVCenter
+                        textFormat: Text.PlainText
+                        text: strings.t("panel.source")
+                        color: root.dimText
+                        font.family: Style.font.family
+                        font.pixelSize: Style.font.caption
+                    }
+                    Repeater {
+                        model: root.sources
+                        SegmentButton {
+                            Layout.alignment: Qt.AlignVCenter
+                            label: String(modelData.label || modelData.id)
+                            selected: root.activeSourceId
+                                === String(modelData.id || "focus")
+                            onActivated: root.selectSource(
+                                String(modelData.id || "focus"))
+                        }
+                    }
+                }
+
                 Item {
                     id: chartArea
                     width: parent.width
@@ -1053,7 +1333,7 @@ BarWidget {
                                         height: root.chartMax > 0
                                             ? Math.max(Style.space(2),
                                                 parent.height
-                                                    * (Number(modelData.seconds) || 0)
+                                                    * root.chartBarValue(modelData)
                                                     / root.chartMax)
                                             : Style.space(2)
                                         radius: Math.min(Style.space(2), width / 2)
@@ -1136,9 +1416,13 @@ BarWidget {
                 Text {
                     width: parent.width
                     textFormat: Text.PlainText
-                    text: strings.t("panel.periodTotal").arg(
-                        root.fmtDuration(root.chart
-                            ? root.chart.total_seconds : 0))
+                    text: root.currentSource
+                        ? strings.t("sources.periodTotal")
+                            .arg(String(root.currentSource.label
+                                || root.currentSource.id || ""))
+                            .arg(root.formatValue(root.chartTotal))
+                        : strings.t("panel.periodTotal").arg(
+                            root.fmtDuration(root.chartTotal))
                     color: root.dimText
                     font.family: Style.font.family
                     font.pixelSize: Style.font.caption
@@ -1179,7 +1463,7 @@ BarWidget {
                             id: catTitle
                             x: 0
                             anchors.verticalCenter: parent.verticalCenter
-                            text: strings.t("panel.categories")
+                            text: root.visualTitle
                         }
                         Dropdown {
                             id: topModeDropdown
@@ -1192,19 +1476,12 @@ BarWidget {
                             showLabel: false
                             label: ""
                             value: root.listMode
-                            options: [
-                                { value: "apps",
-                                    label: strings.t("panel.apps") },
-                                { value: "titles",
-                                    label: strings.t("panel.topTitles") },
-                                { value: "timeline",
-                                    label: strings.t("panel.dayByHour") }
-                            ]
+                            options: root.listOptions
                             foreground: root.textColor
                             background: Commons.Color.popups.background
                             fontFamily: Style.font.family
                             onChanged: function(value) {
-                                root.listMode = value
+                                root.setListMode(value)
                             }
                         }
                     }
@@ -1431,24 +1708,44 @@ BarWidget {
                                 z: 2
                                 anchors.centerIn: sunburstCanvas
                                 width: Math.max(totalText.implicitWidth,
-                                    scoreBox.width)
+                                    root.currentSource ? subText.implicitWidth
+                                        : scoreBox.width)
                                 height: totalText.implicitHeight + 1
-                                    + scoreBox.height
+                                    + (root.currentSource
+                                        ? (subText.visible
+                                            ? subText.implicitHeight : 0)
+                                        : scoreBox.height)
 
                                 Text {
                                     id: totalText
                                     anchors.top: parent.top
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     textFormat: Text.PlainText
-                                    text: root.fmtDuration(root.statsTotal)
+                                    text: root.formatValue(root.statsTotal)
                                     color: root.textColor
                                     font.family: Style.font.family
                                     font.pixelSize: Style.font.body
                                     font.bold: true
                                 }
 
+                                Text {
+                                    id: subText
+                                    anchors.top: totalText.bottom
+                                    anchors.topMargin: 1
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    visible: root.currentSource !== null
+                                        && root.activeUnitLabel.length > 0
+                                    textFormat: Text.PlainText
+                                    text: root.activeUnitLabel
+                                    color: root.dimText
+                                    font.family: Style.font.family
+                                    font.pixelSize: Style.font.caption
+                                    font.bold: true
+                                }
+
                                 Item {
                                     id: scoreBox
+                                    visible: root.currentSource === null
                                     anchors.top: totalText.bottom
                                     anchors.topMargin: 1
                                     anchors.horizontalCenter: parent.horizontalCenter
@@ -1614,7 +1911,7 @@ BarWidget {
                                 }
                                 Text {
                                     textFormat: Text.PlainText
-                                    text: root.fmtDuration(modelData.seconds)
+                                    text: root.formatValue(modelData.seconds)
                                     color: root.dimText
                                     font.family: Style.font.family
                                     font.pixelSize: Style.font.caption

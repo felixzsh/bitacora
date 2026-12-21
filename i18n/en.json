@@ -10,9 +10,12 @@
   "panel.periodTotal": "total %1",
   "chart.future": "Upcoming",
   "chart.noActivity": "No activity",
+  "panel.source": "Source",
   "panel.categories": "By category",
   "panel.apps": "Top apps",
   "panel.topTitles": "Top titles",
+  "panel.domains": "Domains",
+  "panel.projects": "Projects",
   "panel.dayByHour": "Day by hour",
   "panel.untitled": "Untitled",
   "panel.empty": "No activity recorded.",
@@ -39,5 +42,9 @@
   "insights.avgPerDay": "avg %1 / day",
   "insights.activeDays": "Active days",
   "insights.busiestDay": "Busiest day",
-  "insights.productivityScore": "Productivity score"
+  "insights.productivityScore": "Productivity score",
+  "sources.periodTotal": "%1 · total %2",
+  "sources.total": "Total",
+  "sources.top": "Top",
+  "sources.distinct": "Distinct"
 }

@@ -4,6 +4,7 @@
 Dev-only helper used by tests/mock-report.sh when mock mode is enabled.
 """
 import calendar
+import copy
 import json
 import sys
 from datetime import date, datetime, timedelta
@@ -11,6 +12,7 @@ from hashlib import sha256
 from pathlib import Path
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "report.json"
+SOURCES = Path(__file__).resolve().parent / "fixtures" / "sources.json"
 
 APPS = [
     ("herdr-app", "AI>Coding Agents", "AI>Coding Agents", "#bb9af7",
@@ -390,9 +392,242 @@ def make_selection(start_ms, end_ms, now_ms, view, anchor, bars):
     }
 
 
+def source_total(source, today_stats):
+    if "total" in today_stats and today_stats["total"] is not None:
+        return float(today_stats["total"])
+    return float(sum(float(v) for v in today_stats.get("hours") or []))
+
+
+def source_number(source, value):
+    if source.get("unit") == "count":
+        return int(round(float(value)))
+    return round(float(value), 2)
+
+
+def scale_source_items(source, items, ratio):
+    out = []
+    for item in items or []:
+        item_copy = copy.deepcopy(item)
+        raw = item_copy.get("value", item_copy.get("seconds", 0))
+        value = source_number(source, float(raw or 0) * ratio)
+        if value <= 0:
+            continue
+        if "value" in item_copy:
+            item_copy["value"] = value
+        else:
+            item_copy["seconds"] = value
+        for child in item_copy.get("by_category") or []:
+            child["seconds"] = source_number(
+                source, float(child.get("seconds") or 0) * ratio)
+        out.append(item_copy)
+    return out
+
+
+def scale_source_stats(source, stats, ratio, selection):
+    out = copy.deepcopy(stats)
+    total = source_total(source, stats)
+    out["total"] = source_number(source, total * ratio)
+    out["breakdown"] = scale_source_items(
+        source, stats.get("breakdown"), ratio)
+    new_lists = {}
+    for key, section in (stats.get("lists") or {}).items():
+        section_copy = copy.deepcopy(section)
+        section_copy["items"] = scale_source_items(
+            source, section.get("items"), ratio)
+        new_lists[key] = section_copy
+    out["lists"] = new_lists
+    segments = []
+    start = int(selection.get("start_ms", 0))
+    end = int(selection.get("end_ms", 0))
+    for seg in stats.get("segments") or []:
+        seg_start = max(int(seg.get("start_ms", 0)), start)
+        seg_end = min(int(seg.get("end_ms", 0)), end)
+        if seg_end > seg_start:
+            clipped = copy.deepcopy(seg)
+            clipped["start_ms"] = seg_start
+            clipped["end_ms"] = seg_end
+            segments.append(clipped)
+    out["segments"] = segments
+    return out
+
+
+def scale_seconds_items(items, ratio):
+    out = []
+    for item in items or []:
+        item_copy = copy.deepcopy(item)
+        item_copy["seconds"] = round(
+            float(item_copy.get("seconds") or 0) * ratio, 2)
+        if item_copy["seconds"] <= 0:
+            continue
+        for child in item_copy.get("by_category") or []:
+            child["seconds"] = round(
+                float(child.get("seconds") or 0) * ratio, 2)
+        out.append(item_copy)
+    return out
+
+
+def source_day_values(source, today_stats, anchor_date, today):
+    if anchor_date > today:
+        return [0.0] * 24
+    hours = today_stats.get("hours") or []
+    if anchor_date == today and hours:
+        return [float(hours[i]) if i < len(hours) else 0.0
+                for i in range(24)]
+    total = source_total(source, today_stats)
+    key = f"{anchor_date.isoformat()}:{source.get('id')}"
+    scale = 0.25 + (hrand(key, "scale") % 110) / 100.0
+    day_total = total * scale
+    start = 7 + hrand(key, "start") % 4
+    end = 18 + hrand(key, "end") % 5
+    weights = []
+    for h in range(24):
+        if h < start or h > end:
+            weights.append(0.0)
+        else:
+            weights.append(1.0 + hrand(key, f"h{h}") % 100)
+    weight_sum = sum(weights)
+    if weight_sum <= 0:
+        return [0.0] * 24
+    return [day_total * w / weight_sum for w in weights]
+
+
+def source_week_values(source, today_stats, monday, today):
+    total = source_total(source, today_stats)
+    current_monday = today - timedelta(days=today.weekday())
+    values = []
+    for i in range(7):
+        d = monday + timedelta(days=i)
+        key = f"{d.isoformat()}:{source.get('id')}"
+        if monday == current_monday:
+            if d > today:
+                value = 0.0
+            elif d == today:
+                value = total
+            else:
+                value = total * (
+                    0.25 + (hrand(key, "w") % 110) / 100.0)
+        elif monday > current_monday:
+            value = 0.0
+        else:
+            r = hrand(key, "w")
+            value = 0.0 if r % 6 == 0 else total * (
+                0.25 + (r % 110) / 100.0)
+        values.append(value)
+    return values
+
+
+def source_month_values(source, today_stats, first, today):
+    days = calendar.monthrange(first.year, first.month)[1]
+    total = source_total(source, today_stats)
+    values = []
+    for day in range(1, days + 1):
+        d = date(first.year, first.month, day)
+        key = f"{d.isoformat()}:{source.get('id')}"
+        r = hrand(key, "m")
+        if (first.year, first.month) == (today.year, today.month):
+            if d > today:
+                value = 0.0
+            elif d == today:
+                value = total
+            elif r % 7 == 0:
+                value = 0.0
+            else:
+                value = total * (0.25 + (r % 110) / 100.0)
+        elif (first.year, first.month) > (today.year, today.month):
+            value = 0.0
+        else:
+            value = 0.0 if r % 6 == 0 else total * (
+                0.25 + (r % 110) / 100.0)
+        values.append((d, value))
+    return values
+
+
+def build_source_chart(source, today_stats, view, anchor, today, now_hour):
+    bars = []
+    if view == "day":
+        values = source_day_values(source, today_stats, anchor, today)
+        for h, value in enumerate(values):
+            bars.append(
+                {
+                    "date": anchor.isoformat(),
+                    "value": source_number(source, value),
+                    "is_current": anchor == today and h == now_hour,
+                    "is_future": anchor > today
+                        or (anchor == today and h > now_hour),
+                }
+            )
+    elif view == "week":
+        monday = anchor - timedelta(days=anchor.weekday())
+        values = source_week_values(source, today_stats, monday, today)
+        for i, value in enumerate(values):
+            d = monday + timedelta(days=i)
+            bars.append(
+                {
+                    "date": d.isoformat(),
+                    "value": source_number(source, value),
+                    "is_current": d == today,
+                    "is_future": d > today,
+                }
+            )
+    else:
+        first = anchor.replace(day=1)
+        for d, value in source_month_values(
+                source, today_stats, first, today):
+            bars.append(
+                {
+                    "date": d.isoformat(),
+                    "value": source_number(source, value),
+                    "is_current": d == today,
+                    "is_future": d > today,
+                }
+            )
+    total = sum(float(bar["value"]) for bar in bars)
+    return {
+        "view": view,
+        "anchor": anchor.isoformat(),
+        "week_number": anchor.isocalendar().week
+            if view == "week" else None,
+        "total": source_number(source, total),
+        "bars": bars,
+    }
+
+
+def source_bar_start_ms(bar, index, view, anchor):
+    if view == "day":
+        d = datetime(anchor.year, anchor.month, anchor.day,
+                     index, 0, 0)
+    else:
+        day = date.fromisoformat(bar["date"])
+        d = datetime(day.year, day.month, day.day)
+    return int(d.timestamp() * 1000)
+
+
+def source_bar_end_ms(bar, index, view, anchor):
+    start = source_bar_start_ms(bar, index, view, anchor)
+    return start + (3_600_000 if view == "day" else 86_400_000)
+
+
+def selection_source_value(chart, selection, view, anchor):
+    start = selection.get("start_ms")
+    end = selection.get("end_ms")
+    if start is None or end is None:
+        return 0.0
+    total = 0.0
+    for i, bar in enumerate(chart.get("bars", [])):
+        bar_start = source_bar_start_ms(bar, i, view, anchor)
+        bar_end = source_bar_end_ms(bar, i, view, anchor)
+        if bar_end > start and bar_start < end:
+            total += float(bar.get("value") or 0.0)
+    return total
+
+
 def main(argv):
     view, anchor_arg, select_start, select_end = parse_args(argv)
     fixture = json.loads(FIXTURE.read_text())
+    catalog = json.loads(SOURCES.read_text())
+    overlays = catalog.get("base_overlays", {})
+    for key, items in overlays.items():
+        fixture.setdefault("today", {})[key] = copy.deepcopy(items)
     today = date.fromisoformat(fixture["date"])
     anchor = anchor_arg or today
     now_hour = (int(fixture["now_ms"]) - int(fixture["day_start_ms"])) // 3_600_000
@@ -457,6 +692,35 @@ def main(argv):
         )
     else:
         fixture["selection"] = None
+    selection = fixture.get("selection")
+    if selection and overlays:
+        today_total = float(fixture["today"].get("total_seconds") or 0)
+        sel_total = float(selection.get("total_seconds") or 0)
+        ratio = sel_total / today_total if today_total > 0 else 0.0
+        for key, items in overlays.items():
+            selection[key] = scale_seconds_items(items, ratio) \
+                if ratio > 0 else []
+    sources_out = []
+    for entry in catalog.get("sources", []):
+        source = copy.deepcopy(entry)
+        if source.get("id") == "focus":
+            sources_out.append(source)
+            continue
+        today_stats = copy.deepcopy(source.pop("today", {}))
+        chart = build_source_chart(
+            source, today_stats, view, anchor, today, now_hour)
+        source["chart"] = chart
+        stats = today_stats
+        if selection:
+            selected_value = selection_source_value(
+                chart, selection, view, anchor)
+            total_value = source_total(source, today_stats)
+            ratio = selected_value / total_value if total_value > 0 else 0.0
+            stats = scale_source_stats(
+                source, today_stats, ratio, selection)
+        source["stats"] = stats
+        sources_out.append(source)
+    fixture["sources"] = sources_out
     print(json.dumps(fixture, separators=(",", ":")))
 
 

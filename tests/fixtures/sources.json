@@ -1,0 +1,395 @@
+{
+  "base_overlays": {
+    "domains": [
+      {
+        "app": "github.com",
+        "seconds": 720.0,
+        "category": "Browsing>General Web",
+        "label": "Browsing>General Web",
+        "color": "#7dcfff",
+        "by_category": [
+          {"id": "Browsing>General Web", "seconds": 720.0}
+        ]
+      },
+      {
+        "app": "docs.activitywatch.net",
+        "seconds": 420.0,
+        "category": "Browsing>General Web",
+        "label": "Browsing>General Web",
+        "color": "#7dcfff",
+        "by_category": [
+          {"id": "Browsing>General Web", "seconds": 420.0}
+        ]
+      },
+      {
+        "app": "omarchy.org",
+        "seconds": 360.0,
+        "category": "Browsing>General Web",
+        "label": "Browsing>General Web",
+        "color": "#7dcfff",
+        "by_category": [
+          {"id": "Browsing>General Web", "seconds": 360.0}
+        ]
+      },
+      {
+        "app": "news.ycombinator.com",
+        "seconds": 300.0,
+        "category": "Browsing>General Web",
+        "label": "Browsing>General Web",
+        "color": "#7dcfff",
+        "by_category": [
+          {"id": "Browsing>General Web", "seconds": 300.0}
+        ]
+      }
+    ],
+    "projects": [
+      {
+        "app": "bitacora",
+        "seconds": 1800.0,
+        "category": "Development>Code",
+        "label": "Development>Code",
+        "color": "#7aa2f7",
+        "by_category": [
+          {"id": "Development>Code", "seconds": 1800.0}
+        ]
+      },
+      {
+        "app": "aw-nextblock",
+        "seconds": 1200.0,
+        "category": "Development>Code",
+        "label": "Development>Code",
+        "color": "#7aa2f7",
+        "by_category": [
+          {"id": "Development>Code", "seconds": 1200.0}
+        ]
+      },
+      {
+        "app": "apuntes",
+        "seconds": 600.0,
+        "category": "Knowledge>Notes & Docs",
+        "label": "Knowledge>Notes & Docs",
+        "color": "#e0af68",
+        "by_category": [
+          {"id": "Knowledge>Notes & Docs", "seconds": 600.0}
+        ]
+      }
+    ]
+  },
+  "sources": [
+    {
+      "id": "focus",
+      "label": "Foco",
+      "description": "Ventana y AFK",
+      "role": "base",
+      "watcher": "aw-watcher-window + aw-watcher-afk",
+      "unit": "duration",
+      "unit_label": "",
+      "breakdown_title": "Por categoría"
+    },
+    {
+      "id": "media",
+      "label": "Música",
+      "description": "Reproducción (Spotify)",
+      "role": "independent",
+      "watcher": "aw-watcher-spotify",
+      "unit": "duration",
+      "unit_label": "escuchado",
+      "breakdown_title": "Por artista",
+      "default_list_mode": "artists",
+      "today": {
+        "total": 4860.0,
+        "hours": [0, 0, 0, 0, 0, 0, 0, 0, 600, 900, 720, 480, 0, 660, 1500, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        "breakdown": [
+          {"id": "Boards of Canada>Roygbiv", "label": "Boards of Canada>Roygbiv", "color": "#f7768e", "value": 600.0},
+          {"id": "Boards of Canada>Olson", "label": "Boards of Canada>Olson", "color": "#f7768e", "value": 900.0},
+          {"id": "Tame Impala>Let It Happen", "label": "Tame Impala>Let It Happen", "color": "#ff9e64", "value": 720.0},
+          {"id": "Massive Attack>Teardrop", "label": "Massive Attack>Teardrop", "color": "#bb9af7", "value": 480.0},
+          {"id": "Aphex Twin>Xtal", "label": "Aphex Twin>Xtal", "color": "#7dcfff", "value": 660.0},
+          {"id": "Nils Frahm>Says", "label": "Nils Frahm>Says", "color": "#9ece6a", "value": 900.0},
+          {"id": "Nils Frahm>Near Light", "label": "Nils Frahm>Near Light", "color": "#9ece6a", "value": 600.0}
+        ],
+        "lists": {
+          "artists": {
+            "label": "Artistas",
+            "items": [
+              {
+                "label": "Boards of Canada",
+                "value": 1500.0,
+                "color": "#f7768e",
+                "category": "Boards of Canada",
+                "by_category": [
+                  {"id": "Boards of Canada>Roygbiv", "seconds": 600.0},
+                  {"id": "Boards of Canada>Olson", "seconds": 900.0}
+                ]
+              },
+              {
+                "label": "Nils Frahm",
+                "value": 1500.0,
+                "color": "#9ece6a",
+                "category": "Nils Frahm",
+                "by_category": [
+                  {"id": "Nils Frahm>Says", "seconds": 900.0},
+                  {"id": "Nils Frahm>Near Light", "seconds": 600.0}
+                ]
+              },
+              {
+                "label": "Tame Impala",
+                "value": 720.0,
+                "color": "#ff9e64",
+                "category": "Tame Impala",
+                "by_category": [
+                  {"id": "Tame Impala>Let It Happen", "seconds": 720.0}
+                ]
+              },
+              {
+                "label": "Aphex Twin",
+                "value": 660.0,
+                "color": "#7dcfff",
+                "category": "Aphex Twin",
+                "by_category": [
+                  {"id": "Aphex Twin>Xtal", "seconds": 660.0}
+                ]
+              },
+              {
+                "label": "Massive Attack",
+                "value": 480.0,
+                "color": "#bb9af7",
+                "category": "Massive Attack",
+                "by_category": [
+                  {"id": "Massive Attack>Teardrop", "seconds": 480.0}
+                ]
+              }
+            ]
+          },
+          "tracks": {
+            "label": "Pistas",
+            "items": [
+              {
+                "label": "Olson",
+                "value": 900.0,
+                "color": "#f7768e",
+                "category": "Boards of Canada>Olson",
+                "by_category": [
+                  {"id": "Boards of Canada>Olson", "seconds": 900.0}
+                ]
+              },
+              {
+                "label": "Says",
+                "value": 900.0,
+                "color": "#9ece6a",
+                "category": "Nils Frahm>Says",
+                "by_category": [
+                  {"id": "Nils Frahm>Says", "seconds": 900.0}
+                ]
+              },
+              {
+                "label": "Let It Happen",
+                "value": 720.0,
+                "color": "#ff9e64",
+                "category": "Tame Impala>Let It Happen",
+                "by_category": [
+                  {"id": "Tame Impala>Let It Happen", "seconds": 720.0}
+                ]
+              },
+              {
+                "label": "Xtal",
+                "value": 660.0,
+                "color": "#7dcfff",
+                "category": "Aphex Twin>Xtal",
+                "by_category": [
+                  {"id": "Aphex Twin>Xtal", "seconds": 660.0}
+                ]
+              },
+              {
+                "label": "Roygbiv",
+                "value": 600.0,
+                "color": "#f7768e",
+                "category": "Boards of Canada>Roygbiv",
+                "by_category": [
+                  {"id": "Boards of Canada>Roygbiv", "seconds": 600.0}
+                ]
+              },
+              {
+                "label": "Near Light",
+                "value": 600.0,
+                "color": "#9ece6a",
+                "category": "Nils Frahm>Near Light",
+                "by_category": [
+                  {"id": "Nils Frahm>Near Light", "seconds": 600.0}
+                ]
+              },
+              {
+                "label": "Teardrop",
+                "value": 480.0,
+                "color": "#bb9af7",
+                "category": "Massive Attack>Teardrop",
+                "by_category": [
+                  {"id": "Massive Attack>Teardrop", "seconds": 480.0}
+                ]
+              }
+            ]
+          }
+        },
+        "segments": [
+          {"start_ms": 1797775800000, "end_ms": 1797776400000, "category": "Boards of Canada>Roygbiv"},
+          {"start_ms": 1797779100000, "end_ms": 1797780000000, "category": "Boards of Canada>Olson"},
+          {"start_ms": 1797782400000, "end_ms": 1797783120000, "category": "Tame Impala>Let It Happen"},
+          {"start_ms": 1797786000000, "end_ms": 1797786480000, "category": "Massive Attack>Teardrop"},
+          {"start_ms": 1797793200000, "end_ms": 1797793860000, "category": "Aphex Twin>Xtal"},
+          {"start_ms": 1797796800000, "end_ms": 1797797700000, "category": "Nils Frahm>Says"},
+          {"start_ms": 1797797700000, "end_ms": 1797798300000, "category": "Nils Frahm>Near Light"}
+        ],
+        "insights": [
+          {"title": "Más escuchado", "value": "Boards of Canada", "caption": "25m · 31%"},
+          {"title": "Pistas distintas", "value": "7", "caption": "hoy"},
+          {"title": "Sesión más larga", "value": "25m", "caption": "Nils Frahm"},
+          {"title": "Hora pico", "value": "14:00", "caption": "25m"},
+          {"title": "Tiempo escuchado", "value": "1h 21m", "caption": "fuente independiente"}
+        ]
+      }
+    },
+    {
+      "id": "input",
+      "label": "Teclado",
+      "description": "Teclas y clics",
+      "role": "independent",
+      "watcher": "aw-watcher-input",
+      "unit": "count",
+      "unit_label": "eventos",
+      "breakdown_title": "Por tipo",
+      "default_list_mode": "types",
+      "today": {
+        "total": 4416,
+        "hours": [0, 0, 0, 0, 0, 0, 0, 0, 300, 620, 980, 760, 340, 580, 836, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        "breakdown": [
+          {"id": "Teclado>Escritura", "label": "Teclado>Escritura", "color": "#7aa2f7", "value": 2210},
+          {"id": "Teclado>Atajos", "label": "Teclado>Atajos", "color": "#bb9af7", "value": 780},
+          {"id": "Teclado>Navegación", "label": "Teclado>Navegación", "color": "#7dcfff", "value": 422},
+          {"id": "Ratón>Clics", "label": "Ratón>Clics", "color": "#e0af68", "value": 884},
+          {"id": "Ratón>Scroll", "label": "Ratón>Scroll", "color": "#9ece6a", "value": 120}
+        ],
+        "lists": {
+          "types": {
+            "label": "Tipos",
+            "items": [
+              {
+                "label": "Escritura",
+                "value": 2210,
+                "color": "#7aa2f7",
+                "category": "Teclado>Escritura",
+                "by_category": [
+                  {"id": "Teclado>Escritura", "seconds": 2210}
+                ]
+              },
+              {
+                "label": "Clics",
+                "value": 884,
+                "color": "#e0af68",
+                "category": "Ratón>Clics",
+                "by_category": [
+                  {"id": "Ratón>Clics", "seconds": 884}
+                ]
+              },
+              {
+                "label": "Atajos",
+                "value": 780,
+                "color": "#bb9af7",
+                "category": "Teclado>Atajos",
+                "by_category": [
+                  {"id": "Teclado>Atajos", "seconds": 780}
+                ]
+              },
+              {
+                "label": "Navegación",
+                "value": 422,
+                "color": "#7dcfff",
+                "category": "Teclado>Navegación",
+                "by_category": [
+                  {"id": "Teclado>Navegación", "seconds": 422}
+                ]
+              },
+              {
+                "label": "Scroll",
+                "value": 120,
+                "color": "#9ece6a",
+                "category": "Ratón>Scroll",
+                "by_category": [
+                  {"id": "Ratón>Scroll", "seconds": 120}
+                ]
+              }
+            ]
+          }
+        },
+        "segments": [],
+        "insights": [
+          {"title": "Pulsaciones", "value": "3412", "caption": "teclado"},
+          {"title": "Clics", "value": "884", "caption": "ratón"},
+          {"title": "Hora pico", "value": "10:00", "caption": "980 eventos"},
+          {"title": "Scroll", "value": "120", "caption": "ratón"},
+          {"title": "Ritmo medio", "value": "11/min", "caption": "en 7 h activas"}
+        ]
+      }
+    },
+    {
+      "id": "anki",
+      "label": "Anki",
+      "description": "Repasos de tarjetas",
+      "role": "independent",
+      "watcher": "aw-watcher-anki",
+      "unit": "duration",
+      "unit_label": "repaso",
+      "breakdown_title": "Por mazo",
+      "default_list_mode": "decks",
+      "today": {
+        "total": 1620.0,
+        "hours": [0, 0, 0, 0, 0, 0, 0, 0, 660, 420, 0, 0, 360, 180, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        "breakdown": [
+          {"id": "Japonés>Vocabulario", "label": "Japonés>Vocabulario", "color": "#7aa2f7", "value": 660.0},
+          {"id": "Japonés>Kanji", "label": "Japonés>Kanji", "color": "#bb9af7", "value": 420.0},
+          {"id": "Japonés>Gramática", "label": "Japonés>Gramática", "color": "#7dcfff", "value": 180.0},
+          {"id": "Medicina>Farmacología", "label": "Medicina>Farmacología", "color": "#9ece6a", "value": 360.0}
+        ],
+        "lists": {
+          "decks": {
+            "label": "Mazos",
+            "items": [
+              {
+                "label": "Japonés",
+                "value": 1260.0,
+                "color": "#7aa2f7",
+                "category": "Japonés",
+                "by_category": [
+                  {"id": "Japonés>Vocabulario", "seconds": 660.0},
+                  {"id": "Japonés>Kanji", "seconds": 420.0},
+                  {"id": "Japonés>Gramática", "seconds": 180.0}
+                ]
+              },
+              {
+                "label": "Medicina",
+                "value": 360.0,
+                "color": "#9ece6a",
+                "category": "Medicina",
+                "by_category": [
+                  {"id": "Medicina>Farmacología", "seconds": 360.0}
+                ]
+              }
+            ]
+          }
+        },
+        "segments": [
+          {"start_ms": 1797777600000, "end_ms": 1797778260000, "category": "Japonés>Vocabulario"},
+          {"start_ms": 1797781200000, "end_ms": 1797781620000, "category": "Japonés>Kanji"},
+          {"start_ms": 1797790200000, "end_ms": 1797790560000, "category": "Medicina>Farmacología"},
+          {"start_ms": 1797794400000, "end_ms": 1797794580000, "category": "Japonés>Gramática"}
+        ],
+        "insights": [
+          {"title": "Tarjetas repasadas", "value": "142", "caption": "87% acierto"},
+          {"title": "Mazo principal", "value": "Japonés", "caption": "21m · 78%"},
+          {"title": "Sesión más larga", "value": "11m", "caption": "Vocabulario"},
+          {"title": "Hora pico", "value": "08:00", "caption": "11m"},
+          {"title": "Tiempo de repaso", "value": "27m", "caption": "hoy"}
+        ]
+      }
+    }
+  ]
+}
