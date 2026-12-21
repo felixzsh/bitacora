@@ -136,7 +136,7 @@ BarWidget {
     readonly property string activeUnit: root.currentSource
         ? String(root.currentSource.unit || "duration") : "duration"
     readonly property string activeUnitLabel: root.currentSource
-        ? String(root.currentSource.unit_label || "") : ""
+        ? root.sourceUnitLabel(root.currentSource) : ""
     readonly property var activeViews: {
         var out = []
         if (root.categories && root.categories.length > 0)
@@ -317,6 +317,33 @@ BarWidget {
         return String(src.watcher || src.label || src.id || "")
     }
 
+    function sourceLabel(source) {
+        var src = source || {}
+        var id = String(src.id || "")
+        switch (id) {
+        case "focus": return strings.t("sources.label.focus")
+        case "web": return strings.t("sources.label.web")
+        case "editor": return strings.t("sources.label.editor")
+        case "input": return strings.t("sources.label.input")
+        case "media": return strings.t("sources.label.media")
+        case "anki": return strings.t("sources.label.anki")
+        }
+        return String(src.label || id)
+    }
+
+    function sourceUnitLabel(source) {
+        var src = source || {}
+        var id = String(src.id || "")
+        switch (id) {
+        case "web": return strings.t("sources.unit.web")
+        case "editor": return strings.t("sources.unit.editor")
+        case "input": return strings.t("sources.unit.input")
+        case "media": return strings.t("sources.unit.media")
+        case "anki": return strings.t("sources.unit.anki")
+        }
+        return String(src.unit_label || "")
+    }
+
     function findSource(id) {
         if (!id || id === "focus")
             return null
@@ -357,6 +384,14 @@ BarWidget {
         return root.baseTopItems(root.stats, key)
     }
 
+    function dimensionNormalizedItems(key) {
+        var raw = root.dimensionItems(key)
+        var out = []
+        for (var i = 0; i < raw.length; ++i)
+            out.push(root.normalizeEntry(raw[i]))
+        return out
+    }
+
     function resolveTopField() {
         var dims = root.activeDimensions || []
         var preferred = root.currentSource
@@ -395,16 +430,28 @@ BarWidget {
             root.baseTopField = next
     }
 
-    function baseDimensionLabel(key) {
-        if (key === "app")
-            return strings.t("dimensions.app")
-        if (key === "title")
-            return strings.t("dimensions.title")
-        if (key === "domain")
-            return strings.t("dimensions.domain")
-        if (key === "project")
-            return strings.t("dimensions.project")
-        return String(key || "")
+    function fieldLabel(key, fallback) {
+        switch (String(key || "")) {
+        case "app": return strings.t("fields.app")
+        case "title": return strings.t("fields.title")
+        case "url": return strings.t("fields.url")
+        case "audible": return strings.t("fields.audible")
+        case "incognito": return strings.t("fields.incognito")
+        case "domain": return strings.t("fields.domain")
+        case "project": return strings.t("fields.project")
+        case "file": return strings.t("fields.file")
+        case "language": return strings.t("fields.language")
+        case "branch": return strings.t("fields.branch")
+        case "keys": return strings.t("fields.keys")
+        case "clicks": return strings.t("fields.clicks")
+        case "player": return strings.t("fields.player")
+        case "artist": return strings.t("fields.artist")
+        case "album": return strings.t("fields.album")
+        case "deck": return strings.t("fields.deck")
+        case "cards": return strings.t("fields.cards")
+        case "ease": return strings.t("fields.ease")
+        }
+        return String(fallback || key || "")
     }
 
     function baseDimensions() {
@@ -433,7 +480,7 @@ BarWidget {
             if (items && items.length > 0) {
                 out.push({
                     key: key,
-                    label: labels[key] || root.baseDimensionLabel(key)
+                    label: root.fieldLabel(key, labels[key] || key)
                 })
             }
         }
@@ -454,7 +501,7 @@ BarWidget {
             if (items && items.length > 0) {
                 out.push({
                     key: key,
-                    label: String(dim.label || key)
+                    label: root.fieldLabel(key, dim.label || key)
                 })
             }
         }
@@ -647,43 +694,51 @@ BarWidget {
             })
         }
         if (root.currentSource) {
-            var source = root.currentSource
-            var facts = !root.selection && source.stats
-                && source.stats.insights ? source.stats.insights : []
-            if (facts && facts.length > 0) {
-                for (var fi = 0; fi < facts.length; ++fi) {
-                    var fact = facts[fi] || {}
-                    add("src:" + String(fi) + ":" + String(fact.title || ""),
-                        fact.title || "",
-                        fact.value === undefined || fact.value === null
-                            ? "" : fact.value,
-                        fact.caption || "",
-                        fact.valueColor || "")
-                }
-                return out
-            }
             var sourceTotal = Math.max(0, Number(stats.total !== undefined
                 ? stats.total : stats.total_seconds) || 0)
+            var sourceContext = root.insightContext()
             if (sourceTotal > 0)
                 add("srcTotal", strings.t("sources.total"),
-                    root.formatValue(sourceTotal), root.insightContext())
-            var sourceEntries = root.entries || []
-            if (sourceEntries.length > 0) {
-                var first = sourceEntries[0]
-                var listLabel = strings.t("sources.top")
-                var dims = root.activeDimensions || []
-                for (var di = 0; di < dims.length; ++di) {
-                    if (String(dims[di].key) === root.topField
-                            && dims[di].label)
-                        listLabel = String(dims[di].label)
-                }
-                var firstPct = sourceTotal > 0
-                    ? Math.round(Number(first.seconds) / sourceTotal * 100)
+                    root.formatValue(sourceTotal), sourceContext)
+            var dims = root.activeDimensions || []
+            for (var di = 0; di < dims.length; ++di) {
+                var dim = dims[di] || {}
+                var dkey = String(dim.key || "")
+                var items = root.dimensionNormalizedItems(dkey)
+                if (items.length === 0)
+                    continue
+                var top = items[0]
+                var topPct = sourceTotal > 0
+                    ? Math.round(Number(top.seconds) / sourceTotal * 100)
                     : 0
-                add("srcTop", listLabel,
-                    Format.safeText(first.app || "", 20),
-                    root.formatValue(first.seconds) + " · "
-                        + root.fmtNum(firstPct) + "%")
+                add("srcDim:" + dkey, String(dim.label || dkey),
+                    Format.safeText(top.app || "", 20),
+                    root.formatValue(top.seconds) + " · "
+                        + root.fmtNum(topPct) + "%")
+            }
+            var metrics = stats.metrics || []
+            for (var mi = 0; mi < metrics.length; ++mi) {
+                var metric = metrics[mi] || {}
+                if (!metric.key)
+                    continue
+                var mval = metric.mode === "avg"
+                    ? Number(metric.value || 0).toFixed(1)
+                    : root.fmtNum(Number(metric.value) || 0)
+                add("srcMetric:" + String(metric.key),
+                    root.fieldLabel(metric.key, metric.label),
+                    mval,
+                    metric.mode === "avg"
+                        ? strings.t("sources.metricAverage")
+                        : strings.t("sources.metricTotal"))
+            }
+            if (stats.peak_hour !== null
+                    && stats.peak_hour !== undefined) {
+                var peakVal = stats.hours
+                    ? Number(stats.hours[stats.peak_hour]) || 0 : 0
+                add("srcPeak", strings.t("insights.peakHour"),
+                    Format.hourLabel(stats.peak_hour),
+                    sourceTotal > 0 ? root.formatValue(peakVal)
+                        : sourceContext)
             }
             var sourceBreakdown = root.categories || []
             if (sourceBreakdown.length > 0) {
@@ -697,9 +752,10 @@ BarWidget {
                     root.formatValue(topValue) + " · "
                         + root.fmtNum(topPct) + "%")
             }
+            var sourceEntries = root.entries || []
             if (sourceEntries.length > 1)
                 add("srcDistinct", strings.t("sources.distinct"),
-                    root.fmtNum(sourceEntries.length), root.insightContext())
+                    root.fmtNum(sourceEntries.length), sourceContext)
             return out
         }
         var context = root.insightContext()
@@ -1524,8 +1580,7 @@ BarWidget {
                     textFormat: Text.PlainText
                     text: root.currentSource
                         ? strings.t("sources.periodTotal")
-                            .arg(String(root.currentSource.label
-                                || root.currentSource.id || ""))
+                            .arg(root.sourceLabel(root.currentSource))
                             .arg(root.formatValue(root.chartTotal))
                         : strings.t("panel.periodTotal").arg(
                             root.fmtDuration(root.chartTotal))

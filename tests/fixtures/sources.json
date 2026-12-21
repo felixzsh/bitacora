@@ -30,9 +30,9 @@
         "incognito": "Incógnito"
       },
       "category_rules": [
-        {"field": "url", "regex": "github\\.com", "category": "Desarrollo>Open Source", "color": "#7aa2f7"},
-        {"field": "url", "regex": "docs\\.activitywatch\\.net|omarchy\\.org", "category": "Documentación>Referencia", "color": "#e0af68"},
-        {"field": "url", "regex": "news\\.ycombinator\\.com", "category": "Ocio>Noticias", "color": "#f7768e"}
+        {"field": "url", "regex": "github\\.com", "category": "Development>Open Source", "color": "#7aa2f7"},
+        {"field": "url", "regex": "docs\\.activitywatch\\.net|omarchy\\.org", "category": "Documentation>Reference", "color": "#e0af68"},
+        {"field": "url", "regex": "news\\.ycombinator\\.com", "category": "Entertainment>News", "color": "#f7768e"}
       ]
     },
     {
@@ -51,10 +51,10 @@
         "branch": "Rama"
       },
       "category_rules": [
-        {"field": "language", "regex": "^rust$", "category": "Código>Rust", "color": "#7aa2f7"},
-        {"field": "language", "regex": "^qml$", "category": "Código>QML", "color": "#bb9af7"},
-        {"field": "language", "regex": "^python$", "category": "Código>Python", "color": "#7dcfff"},
-        {"field": "language", "regex": "^markdown$", "category": "Documentación>Notas", "color": "#e0af68"}
+        {"field": "language", "regex": "^rust$", "category": "Code>Rust", "color": "#7aa2f7"},
+        {"field": "language", "regex": "^qml$", "category": "Code>QML", "color": "#bb9af7"},
+        {"field": "language", "regex": "^python$", "category": "Code>Python", "color": "#7dcfff"},
+        {"field": "language", "regex": "^markdown$", "category": "Documentation>Notes", "color": "#e0af68"}
       ]
     },
     {
@@ -87,11 +87,11 @@
         "album": "Álbum"
       },
       "category_rules": [
-        {"field": "artist", "regex": "Boards of Canada", "category": "Electrónica>Ambient", "color": "#f7768e"},
-        {"field": "artist", "regex": "Aphex Twin", "category": "Electrónica>IDM", "color": "#7dcfff"},
-        {"field": "artist", "regex": "Massive Attack", "category": "Electrónica>Trip Hop", "color": "#bb9af7"},
+        {"field": "artist", "regex": "Boards of Canada", "category": "Electronic>Ambient", "color": "#f7768e"},
+        {"field": "artist", "regex": "Aphex Twin", "category": "Electronic>IDM", "color": "#7dcfff"},
+        {"field": "artist", "regex": "Massive Attack", "category": "Electronic>Trip Hop", "color": "#bb9af7"},
         {"field": "artist", "regex": "Tame Impala", "category": "Rock>Psychedelic", "color": "#ff9e64"},
-        {"field": "artist", "regex": "Nils Frahm", "category": "Clásica>Ambient", "color": "#9ece6a"}
+        {"field": "artist", "regex": "Nils Frahm", "category": "Classical>Ambient", "color": "#9ece6a"}
       ]
     },
     {
@@ -109,8 +109,8 @@
         "ease": "Facilidad"
       },
       "category_rules": [
-        {"field": "deck", "regex": "^Japonés", "category": "Idiomas>Japonés", "color": "#7aa2f7"},
-        {"field": "deck", "regex": "^Medicina", "category": "Ciencias>Medicina", "color": "#9ece6a"}
+        {"field": "deck", "regex": "^Japonés", "category": "Languages>Japanese", "color": "#7aa2f7"},
+        {"field": "deck", "regex": "^Medicina", "category": "Science>Medicine", "color": "#9ece6a"}
       ]
     }
   ]

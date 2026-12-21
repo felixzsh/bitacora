@@ -14,7 +14,7 @@ from hashlib import sha256
 from pathlib import Path
 
 EVENTS = Path(__file__).resolve().parent / "fixtures" / "events.json"
-DEFAULT_CATEGORY = ("Sin categoría", "#8a8a8a")
+DEFAULT_CATEGORY = ("Uncategorized", "#8a8a8a")
 
 
 def hrand(key, salt=""):
@@ -391,34 +391,6 @@ def compute_stats(meta, events, dimensions, metrics_meta, afk, start_ms, end_ms)
 
     segments.sort(key=lambda seg: (seg["start_ms"], seg["end_ms"]))
     total_out = source_number(unit, total)
-    insights = []
-    for dim in dimensions:
-        entries = tops_out.get(dim["key"]) or []
-        if not entries:
-            continue
-        top = entries[0]
-        pct = round(top["value"] / total_out * 100) if total_out > 0 else 0
-        insights.append({
-            "title": dim["label"],
-            "value": top["label"],
-            "caption": f"{format_value(unit, top['value'])} · {pct}%",
-        })
-    for metric in metrics_out:
-        insights.append({
-            "title": metric["label"],
-            "value": (
-                f"{metric['value']:.1f}"
-                if metric["mode"] == "avg"
-                else format_value("count", metric["value"])
-            ),
-            "caption": "media" if metric["mode"] == "avg" else "total",
-        })
-    if peak_hour is not None:
-        insights.append({
-            "title": "Hora pico",
-            "value": f"{peak_hour:02d}:00",
-            "caption": format_value(unit, peak_val),
-        })
 
     return {
         "total": total_out,
@@ -427,7 +399,6 @@ def compute_stats(meta, events, dimensions, metrics_meta, afk, start_ms, end_ms)
         "tops": tops_out,
         "metrics": metrics_out,
         "segments": segments,
-        "insights": insights,
         "peak_hour": peak_hour,
     }
 
@@ -445,7 +416,6 @@ def empty_stats(meta, dimensions, metrics_meta):
             for m in metrics_meta
         ],
         "segments": [],
-        "insights": [],
         "peak_hour": None,
     }
 
