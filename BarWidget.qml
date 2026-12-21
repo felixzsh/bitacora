@@ -127,6 +127,17 @@ BarWidget {
     readonly property var listOptions: root.currentSource
         ? root.sourceListOptions(root.currentSource)
         : root.baseListOptions()
+    readonly property var sourceOptions: {
+        var out = []
+        for (var i = 0; i < root.sources.length; ++i) {
+            var source = root.sources[i] || {}
+            out.push({
+                value: String(source.id || "focus"),
+                label: root.sourceWatcherName(source)
+            })
+        }
+        return out
+    }
     readonly property var stats: root.currentSource
         ? (root.currentSource.stats || null)
         : (root.selection ? root.selection : root.today)
@@ -289,6 +300,11 @@ BarWidget {
         if (root.activeUnit === "count")
             return root.fmtNum(Number(value) || 0)
         return root.fmtDuration(value)
+    }
+
+    function sourceWatcherName(source) {
+        var src = source || {}
+        return String(src.watcher || src.label || src.id || "")
     }
 
     function findSource(id) {
@@ -1235,25 +1251,27 @@ BarWidget {
                 RowLayout {
                     visible: root.sources.length > 1
                     width: parent.width
-                    spacing: Style.space(2)
+                    spacing: Style.space(6)
 
-                    Text {
+                    SectionTitle {
                         Layout.alignment: Qt.AlignVCenter
-                        textFormat: Text.PlainText
                         text: strings.t("panel.source")
-                        color: root.dimText
-                        font.family: Style.font.family
-                        font.pixelSize: Style.font.caption
                     }
-                    Repeater {
-                        model: root.sources
-                        SegmentButton {
-                            Layout.alignment: Qt.AlignVCenter
-                            label: String(modelData.label || modelData.id)
-                            selected: root.activeSourceId
-                                === String(modelData.id || "focus")
-                            onActivated: root.selectSource(
-                                String(modelData.id || "focus"))
+                    Dropdown {
+                        id: sourceDropdown
+                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignVCenter
+                        height: Style.space(24)
+                        rowHeight: Style.space(24)
+                        showLabel: false
+                        label: ""
+                        value: root.activeSourceId
+                        options: root.sourceOptions
+                        foreground: root.textColor
+                        background: Commons.Color.popups.background
+                        fontFamily: Style.font.family
+                        onChanged: function(value) {
+                            root.selectSource(value)
                         }
                     }
                 }
