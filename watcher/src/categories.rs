@@ -95,6 +95,7 @@ struct RawRule {
 struct RawData {
     color: Option<String>,
     ignore: Option<bool>,
+    score: Option<Value>,
 }
 
 struct SetData {
@@ -110,6 +111,7 @@ struct Candidate {
     matches_title: bool,
     rank: i64,
     own_color: Option<String>,
+    own_score: Option<f64>,
     ignore: bool,
 }
 
@@ -118,6 +120,7 @@ pub struct Category {
     pub id: String,
     pub label: String,
     pub color: String,
+    pub score: f64,
     pub ignore: bool,
     regex: Option<Regex>,
     matches_app: bool,
@@ -131,6 +134,7 @@ impl Category {
             id: "Uncategorized".into(),
             label: "Uncategorized".into(),
             color: "#8a8a8a".into(),
+            score: 0.0,
             ignore: false,
             regex: None,
             matches_app: false,
@@ -193,6 +197,15 @@ fn category_rank(name_len: usize, priority: Option<f64>, weight: Option<f64>) ->
     }
 }
 
+fn parse_score(value: &Value) -> Option<f64> {
+    let parsed = match value {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s.trim().parse::<f64>().ok(),
+        _ => None,
+    }?;
+    parsed.is_finite().then_some(parsed)
+}
+
 fn build_candidate(name: Vec<String>, raw: &RawCategory) -> Candidate {
     let rule = raw.rule.as_ref();
     let is_regex = matches!(rule.and_then(|r| r.kind.as_ref()), Some(Value::String(kind)) if kind == "regex");
@@ -248,6 +261,11 @@ fn build_candidate(name: Vec<String>, raw: &RawCategory) -> Candidate {
             .and_then(|d| d.color.as_deref())
             .filter(|c| !c.trim().is_empty())
             .map(str::to_string),
+        own_score: raw
+            .data
+            .as_ref()
+            .and_then(|d| d.score.as_ref())
+            .and_then(parse_score),
         ignore: raw
             .data
             .as_ref()
@@ -261,6 +279,16 @@ fn inherited_color(name: &[String], own_colors: &HashMap<String, String>) -> Opt
         let prefix = &name[..len];
         if let Some(color) = own_colors.get(&name_key(prefix)) {
             return Some(color.clone());
+        }
+    }
+    None
+}
+
+fn inherited_score(name: &[String], own_scores: &HashMap<String, f64>) -> Option<f64> {
+    for len in (1..=name.len()).rev() {
+        let prefix = &name[..len];
+        if let Some(score) = own_scores.get(&name_key(prefix)) {
+            return Some(*score);
         }
     }
     None
@@ -365,11 +393,17 @@ impl Categories {
             .collect();
 
         let mut own_colors: HashMap<String, String> = HashMap::new();
+        let mut own_scores: HashMap<String, f64> = HashMap::new();
         for candidate in &candidates {
             if let Some(color) = &candidate.own_color {
                 own_colors
                     .entry(name_key(&candidate.name))
                     .or_insert_with(|| color.clone());
+            }
+            if let Some(score) = candidate.own_score {
+                own_scores
+                    .entry(name_key(&candidate.name))
+                    .or_insert(score);
             }
         }
 
@@ -378,6 +412,7 @@ impl Categories {
         for candidate in candidates {
             let color = inherited_color(&candidate.name, &own_colors)
                 .unwrap_or_else(|| "#8a8a8a".into());
+            let score = inherited_score(&candidate.name, &own_scores).unwrap_or(0.0);
             let id = candidate.name.join(">");
             let is_uncategorized = candidate.name.len() == 1
                 && candidate.name[0].eq_ignore_ascii_case("uncategorized");
@@ -386,6 +421,7 @@ impl Categories {
                     id,
                     label: "Uncategorized".into(),
                     color,
+                    score,
                     ignore: false,
                     regex: None,
                     matches_app: false,
@@ -398,6 +434,7 @@ impl Categories {
                 label: id.clone(),
                 id,
                 color,
+                score,
                 ignore: candidate.ignore,
                 regex: candidate.regex,
                 matches_app: candidate.matches_app,
@@ -432,6 +469,10 @@ impl Categories {
 
     pub fn fallback_info(&self) -> (&str, &str, &str) {
         (&self.fallback.id, &self.fallback.label, &self.fallback.color)
+    }
+
+    pub fn score(&self, idx: usize) -> f64 {
+        self.list.get(idx).unwrap_or(&self.fallback).score
     }
 }
 
@@ -485,6 +526,40 @@ mod tests {
         assert_eq!(label, "Uncategorized");
         assert_eq!(color, "#999999");
         assert!(!ignore);
+    }
+
+    #[test]
+    fn category_score_is_inherited_and_can_be_overridden() {
+        let settings = json!({
+            "category_sets": [{
+                "id": "main",
+                "categories": [
+                    {
+                        "name": ["Dev"],
+                        "rule": {"type": "none"},
+                        "data": {"color": "#7aa2f7", "score": 8}
+                    },
+                    {
+                        "name": ["Dev", "Code"],
+                        "rule": {"type": "regex", "regex": "^code$", "select_keys": ["app"]}
+                    },
+                    {
+                        "name": ["Dev", "Game"],
+                        "rule": {"type": "regex", "regex": "^game$", "select_keys": ["app"]},
+                        "data": {"score": "-2"}
+                    }
+                ]
+            }],
+            "active_set_ids": ["main"]
+        });
+        let c = Categories::from_settings(&settings).unwrap();
+        let i = c.classify("code", "");
+        assert_eq!(c.info(i).0, "Dev>Code");
+        assert_eq!(c.score(i), 8.0);
+        let i = c.classify("game", "");
+        assert_eq!(c.score(i), -2.0);
+        let i = c.classify("other", "");
+        assert_eq!(c.score(i), 0.0);
     }
 
     #[test]

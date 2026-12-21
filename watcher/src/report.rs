@@ -59,6 +59,7 @@ pub struct CurrentOut {
 pub struct TodayOut {
     pub total_seconds: f64,
     pub afk_seconds: f64,
+    pub productivity_score: f64,
     pub categories: Vec<CategoryOut>,
     pub apps: Vec<AppOut>,
     pub titles: Vec<TitleOut>,
@@ -115,6 +116,7 @@ pub struct SelectionOut {
     pub end_ms: i64,
     pub total_seconds: f64,
     pub afk_seconds: f64,
+    pub productivity_score: f64,
     pub categories: Vec<CategoryOut>,
     pub apps: Vec<AppOut>,
     pub titles: Vec<TitleOut>,
@@ -432,6 +434,26 @@ fn title_outputs(
     out
 }
 
+fn productivity_score(
+    cat_ms: &HashMap<usize, i64>,
+    categories: &Categories,
+) -> f64 {
+    let mut weighted = 0.0f64;
+    let mut total_ms = 0i64;
+    for (idx, ms) in cat_ms {
+        if *ms <= 0 {
+            continue;
+        }
+        total_ms += *ms;
+        weighted += (*ms as f64) * categories.score(*idx);
+    }
+    if total_ms <= 0 {
+        return 0.0;
+    }
+    let value = weighted / total_ms as f64;
+    (value * 10.0).round() / 10.0
+}
+
 fn build_segments(pieces: &[Piece], categories: &Categories) -> Vec<SegmentOut> {
     let mut segments: Vec<SegmentOut> = Vec::new();
     let mut seg_buf: Option<SegmentOut> = None;
@@ -721,11 +743,13 @@ fn build_selection(
         .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
         .and_then(|(i, v)| if *v > 0.0 { Some(i as u32) } else { None });
 
+    let productivity = productivity_score(&today_cat_ms, &cfg.categories);
     SelectionOut {
         start_ms: sel_start,
         end_ms: sel_end,
         total_seconds: secs(total_ms),
         afk_seconds: secs(afk_ms),
+        productivity_score: productivity,
         categories: category_outputs(&today_cat_ms, &cfg.categories),
         apps,
         titles,
@@ -997,6 +1021,7 @@ pub fn build_report(
     let today = TodayOut {
         total_seconds: secs(total_ms),
         afk_seconds: secs(afk_today_ms),
+        productivity_score: productivity_score(&today_cat_ms, &cfg.categories),
         categories: category_outputs(&today_cat_ms, &cfg.categories),
         apps,
         titles,
@@ -1108,12 +1133,12 @@ mod tests {
                         "ignore_case": true,
                         "select_keys": ["app", "title"]
                     },
-                    "data": {"color": "#7aa2f7"}
+                    "data": {"color": "#7aa2f7", "score": 10}
                 },
                 {
                     "name": ["web"],
                     "rule": {"type": "regex", "regex": "^firefox$", "select_keys": ["app"]},
-                    "data": {"color": "#7dcfff"}
+                    "data": {"color": "#7dcfff", "score": -3}
                 },
                 {
                     "name": ["ignored"],
@@ -1187,6 +1212,7 @@ mod tests {
         // code 45m + github 20m; lock ignored
         assert_eq!(report.today.total_seconds, 3900.0);
         assert_eq!(report.today.afk_seconds, 900.0);
+        assert_eq!(report.today.productivity_score, 10.0);
         assert_eq!(report.today.categories[0].id, "dev");
         assert_eq!(report.today.categories[0].seconds, 3900.0);
         assert_eq!(report.today.apps.len(), 2);
@@ -1348,6 +1374,33 @@ mod tests {
     }
 
     #[test]
+    fn productivity_is_weighted_across_categories() {
+        let cfg = test_config();
+        let date = NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+        let now = local_dt(date, 15, 0);
+        let windows = vec![
+            event(date, 10, 0, 1800.0, win("code", "main.rs")),
+            event(date, 11, 0, 1800.0, win("firefox", "docs")),
+        ];
+        let report = build_report(
+            &cfg,
+            now,
+            "host",
+            "http://127.0.0.1:5600",
+            &windows,
+            &[],
+            true,
+            View::Day,
+            date,
+            &windows,
+            &[],
+            None,
+        );
+        // 30m at +10 and 30m at -3 -> +3.5.
+        assert_eq!(report.today.productivity_score, 3.5);
+    }
+
+    #[test]
     fn selection_filters_stats_and_subtracts_afk() {
         let cfg = test_config();
         let date = NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
@@ -1373,6 +1426,7 @@ mod tests {
         let sel = report.selection.expect("selection");
         assert_eq!(sel.total_seconds, 2700.0);
         assert_eq!(sel.afk_seconds, 900.0);
+        assert_eq!(sel.productivity_score, 10.0);
         assert_eq!(sel.categories[0].id, "dev");
         assert_eq!(sel.categories[0].seconds, 2700.0);
         assert_eq!(sel.apps[0].app, "code");

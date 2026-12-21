@@ -119,6 +119,10 @@ BarWidget {
         ? Number(root.today.total_seconds || 0) : 0
     readonly property real statsTotal: root.stats
         ? Number(root.stats.total_seconds || 0) : 0
+    readonly property real productivityScore: root.stats
+        && root.stats.productivity_score !== undefined
+        && root.stats.productivity_score !== null
+        ? Number(root.stats.productivity_score) || 0 : 0
     readonly property var topApps: Format.topApps(root.filteredApps, 6)
     readonly property real maxApp: root.filteredApps.length > 0
         ? Number(root.filteredApps[0].seconds || 0) : 0
@@ -239,6 +243,15 @@ BarWidget {
 
     function fmtDuration(sec) {
         return Format.duration(sec, root.fmtNum)
+    }
+
+    function productivityText(value) {
+        var v = Number(value) || 0
+        var rounded = Math.round(v * 10) / 10
+        var text = Math.abs(rounded).toFixed(1)
+        if (rounded > 0) return "P +" + text
+        if (rounded < 0) return "P -" + text
+        return "P 0.0"
     }
 
     function dayShort(dateStr) {
@@ -1469,7 +1482,7 @@ BarWidget {
 
                             Column {
                                 anchors.centerIn: sunburstCanvas
-                                spacing: 0
+                                spacing: 1
 
                                 Text {
                                     textFormat: Text.PlainText
@@ -1477,6 +1490,19 @@ BarWidget {
                                     color: root.textColor
                                     font.family: Style.font.family
                                     font.pixelSize: Style.font.body
+                                    font.bold: true
+                                }
+                                Text {
+                                    visible: root.statsTotal > 0
+                                    textFormat: Text.PlainText
+                                    text: root.productivityText(
+                                        root.productivityScore)
+                                    color: root.productivityScore > 0
+                                        ? "#9ece6a"
+                                        : (root.productivityScore < 0
+                                            ? "#f7768e" : root.dimText)
+                                    font.family: Style.font.family
+                                    font.pixelSize: Style.font.caption
                                     font.bold: true
                                 }
                             }

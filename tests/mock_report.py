@@ -31,6 +31,31 @@ APPS = [
     ("mpv", "Media>Video & Anime", "Media>Video & Anime", "#f7768e",
      "Pluribus_1x5.mp4 - mpv"),
 ]
+CATEGORY_SCORE = {
+    "AI>Coding Agents": 5,
+    "AI>Assistant": 5,
+    "Development>Code": 10,
+    "Development>Terminals": 10,
+    "Development>Multiplexer": 10,
+    "Development>Dev Web": 10,
+    "Development>Learning": 10,
+    "Work>Test & Automation": 8,
+    "Work>Remote Desktop": 8,
+    "Work>Work Documents": 8,
+    "Knowledge>Notes & Docs": 5,
+    "Knowledge>Reference & Search": 5,
+    "Communication>Messaging": 0,
+    "Communication>Social": -2,
+    "Media>Music": 0,
+    "Media>Video & Anime": -4,
+    "Media>Games": -8,
+    "System>Files & Utilities": 0,
+    "System>Screensaver": 0,
+    "Browsing>General Web": -1,
+    "Creative>Video Editing": 5,
+    "Creative>Image Editing": 5,
+    "Uncategorized": 0,
+}
 CATEGORY_META = {
     "AI>Coding Agents": ("AI>Coding Agents", "#bb9af7"),
     "Development>Code": ("Development>Code", "#7aa2f7"),
@@ -197,6 +222,7 @@ def empty_selection(start_ms, end_ms):
         "end_ms": end_ms,
         "total_seconds": 0.0,
         "afk_seconds": 0.0,
+        "productivity_score": 0.0,
         "categories": [],
         "apps": [],
         "titles": [],
@@ -314,6 +340,12 @@ def make_selection(start_ms, end_ms, now_ms, view, anchor, bars):
                 {"id": cid, "label": label, "color": color, "seconds": seconds}
             )
     categories.sort(key=lambda c: -c["seconds"])
+    scored_total = sum(cat_seconds.values())
+    productivity = (
+        round(sum(seconds * CATEGORY_SCORE.get(cid, 0)
+                  for cid, seconds in cat_seconds.items()) / scored_total, 1)
+        if scored_total > 0 else 0.0
+    )
 
     longest = round(
         min(total, max(60.0, total * (0.35 + hrand(key, "long") % 55 / 100.0))), 2
@@ -346,6 +378,7 @@ def make_selection(start_ms, end_ms, now_ms, view, anchor, bars):
         "end_ms": end_ms,
         "total_seconds": total,
         "afk_seconds": afk,
+        "productivity_score": productivity,
         "categories": categories,
         "apps": apps,
         "titles": titles,

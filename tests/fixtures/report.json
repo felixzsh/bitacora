@@ -21,6 +21,7 @@
   "today": {
     "total_seconds": 16500.0,
     "afk_seconds": 1260.0,
+    "productivity_score": 4.4,
     "categories": [
       { "id": "AI>Coding Agents", "label": "AI>Coding Agents", "color": "#bb9af7", "seconds": 6000.0 },
       { "id": "Development>Code", "label": "Development>Code", "color": "#7aa2f7", "seconds": 3000.0 },
