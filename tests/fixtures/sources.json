@@ -79,9 +79,9 @@
     {
       "id": "focus",
       "label": "Foco",
-      "description": "Ventana y AFK",
+      "description": "Ventana (AFK siempre activo)",
       "role": "base",
-      "watcher": "aw-watcher-window + aw-watcher-afk",
+      "watcher": "aw-watcher-window",
       "unit": "duration",
       "unit_label": "",
       "breakdown_title": "Por categoría"
