@@ -60,7 +60,7 @@ Item {
     property double lastUpdated: 0
 
     // Lazy self-install: on load the service checks that the watcher binary
-    // matches the plugin version (and skips the check in mock/custom mode),
+    // matches the plugin version (skipping mock, custom and source modes),
     // and otherwise runs install.sh with a bounded number of retries.
     property string setupState: "checking"
     property string setupError: ""
@@ -169,6 +169,7 @@ Item {
             'plugin="$1"; bin="$2"; marker="$3"',
             'if [ -f "$marker" ]; then echo mock; exit 0; fi',
             'if [ -n "${FOCUSTIME_BIN:-}" ]; then echo custom; exit 0; fi',
+            'if [ "${FOCUSTIME_FROM_SOURCE:-}" = 1 ]; then echo source; exit 0; fi',
             'ver=$(sed -n \'s/.*"version"[[:space:]]*:[[:space:]]*'
             + '"\\([^"]*\\)".*/\\1/p\' "$plugin/manifest.json" | head -n1)',
             'if [ -z "$ver" ]; then echo "cannot read plugin version"; exit 2; fi',

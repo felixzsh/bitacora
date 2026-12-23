@@ -14,6 +14,11 @@ die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 mkdir -p "$PLUGINS_DIR"
 
+# Install the binary before linking the plugin so its Service.qml finds a
+# matching version on load and does not start a concurrent self-install.
+say "Installing watcher from source"
+FOCUSTIME_FROM_SOURCE=1 "$REPO/install.sh"
+
 if [[ -e "$PLUGINS_DIR/$OLD_ID" || -L "$PLUGINS_DIR/$OLD_ID" ]]; then
   say "Removing old $OLD_ID install"
   omarchy plugin remove "$OLD_ID" --yes
@@ -44,6 +49,4 @@ done
 (( discovered )) || die "plugin $ID was not discovered after rescanPlugins"
 
 omarchy plugin enable "$ID" right
-say "Installing watcher from source"
-FOCUSTIME_FROM_SOURCE=1 "$REPO/install.sh"
 say "Done"

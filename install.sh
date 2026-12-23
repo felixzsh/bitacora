@@ -24,6 +24,14 @@ die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 command -v systemctl >/dev/null 2>&1 || die "systemd is required"
 
+# Serialize concurrent runs (plugin auto-setup and a manual install.sh).
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/focustime"
+mkdir -p "$CACHE_DIR"
+if command -v flock >/dev/null 2>&1; then
+  exec 9>"$CACHE_DIR/install.lock"
+  flock -w 180 9 || die "another Focustime install is still running"
+fi
+
 # --- Plugin version and release ---------------------------------------------
 VERSION="$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
   "$PLUGIN_DIR/manifest.json" | head -n1)"
@@ -50,13 +58,21 @@ fetch() { # url dest
 }
 
 # SHA256SUMS is optional: when present, every downloaded asset is verified.
-CHECKSUMS="$TMP_DIR/SHA256SUMS"
-if ! fetch "$RELEASE_BASE/SHA256SUMS" "$CHECKSUMS" 2>/dev/null; then
-  rm -f "$CHECKSUMS"
-fi
+# Fetched lazily so a no-op run never touches the network.
+CHECKSUMS=""
+ensure_checksums() {
+  [[ -n "$CHECKSUMS" ]] && return 0
+  local file="$TMP_DIR/SHA256SUMS"
+  if fetch "$RELEASE_BASE/SHA256SUMS" "$file" 2>/dev/null; then
+    CHECKSUMS="$file"
+    return 0
+  fi
+  return 1
+}
 
 verify_file() { # asset-name path
   local expected actual
+  ensure_checksums || return 0
   [[ -f "$CHECKSUMS" ]] || return 0
   expected="$(awk -v f="$1" '$2 == f || $2 == "*" f { print $1; exit }' "$CHECKSUMS")"
   if [[ -z "$expected" ]]; then
@@ -91,8 +107,7 @@ build_watcher_from_source() {
   say "Building focustime from source"
   # Keep build artifacts outside the plugin directory: Omarchy's shell watches
   # ~/.config/omarchy/plugins recursively and reloads local plugins on changes.
-  local cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/focustime"
-  local target_dir="$cache_dir/cargo-target"
+  local target_dir="$CACHE_DIR/cargo-target"
   mkdir -p "$target_dir"
   CARGO_TARGET_DIR="$target_dir" cargo build --release \
     --manifest-path "$PLUGIN_DIR/watcher/Cargo.toml"

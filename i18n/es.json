@@ -24,7 +24,7 @@
   "panel.setupTitle": "Falta configurar",
   "panel.setupHint": "Ejecuta el instalador desde la carpeta del plugin:",
   "panel.setupProgressTitle": "Configurando Focustime",
-  "panel.setupProgressHint": "Descargando el watcher y el servidor ActivityWatch…",
+  "panel.setupProgressHint": "Instalando el watcher y el servidor ActivityWatch…",
   "panel.setupFailedHint": "La instalación automática falló. Reintenta o ejecuta el instalador:",
   "panel.setupRetry": "Reintentar",
   "panel.noData": "Aún sin datos",
