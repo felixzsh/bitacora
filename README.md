@@ -3,8 +3,9 @@
 Where your time goes on Omarchy, powered by ActivityWatch.
 
 Focustime is an Omarchy shell plugin plus a small Rust watcher. It tracks the
-focused Hyprland window and idle time, sends the data to ActivityWatch, and
-shows focused time per app and category in the bar, with a panel containing
+focused Hyprland window and idle time, stores them in an ActivityWatch server
+that Focustime installs and manages for you, and shows focused time per app and
+category in the bar, with a panel containing
 today's categories (the sunburst center shows total time and the weighted
 productivity score, hover it for its tooltip), top apps, a day timeline, a 7-day trend and rotating
 quick insight cards (longest session, switches, peak hour, top app/category/title,
@@ -13,27 +14,40 @@ change vs yesterday, last 7 days, active days, busiest day, away time).
 ## Requirements
 
 - Omarchy (Hyprland)
-- Rust (`cargo`) to build the watcher
-- ActivityWatch installed and running — download it from
-  <https://activitywatch.net/downloads/>. The Python or Rust server both work:
-  Focustime looks for `aw-server` or `aw-server-rust`, or you can point to it
-  with `AW_SERVER_BIN=/path/to/aw-server`. Focustime includes its own window and
-  AFK watcher, so you do not need ActivityWatch's watchers running.
+- `curl` or `wget` (to download the release binaries)
 
-If no ActivityWatch server binary is found, `install.sh` stops and asks you to
-install ActivityWatch first.
+That's all. No Rust toolchain, no ActivityWatch install, no AUR packages: every
+Focustime release ships prebuilt binaries for `x86_64` and `aarch64`, and
+`install.sh` sets up everything Focustime needs by itself.
+
+- **Watcher:** `focustime`, installed to `~/.local/bin/focustime`.
+- **Server:** the ActivityWatch `aw-server-rust` binary, downloaded to
+  `~/.local/share/focustime/bin/aw-server-rust` and run as a systemd user
+  service. Focustime's release workflow builds it from the exact commit of
+  `aw-server-rust` pinned by the latest stable ActivityWatch release, so it
+  stays in sync without you installing anything.
+- **Watchers:** Focustime has its own window and AFK watcher, so ActivityWatch's
+  own watchers are not needed either.
+
+If an ActivityWatch server is already answering on `http://127.0.0.1:5600`,
+Focustime uses it instead of starting its own. Point to a specific binary with
+`AW_SERVER_BIN=/path/to/aw-server`.
 
 ## Install
 
 ```bash
-omarchy plugin add https://github.com/felixzsh/focustime.git --enable
-~/.config/omarchy/plugins/felixzsh.focustime/install.sh
+omarchy plugin add https://github.com/felixzsh/focustime.git --enable \
+  && ~/.config/omarchy/plugins/felixzsh.focustime/install.sh
 ```
 
-`install.sh` builds and installs the watcher (`~/.local/bin/focustime`), creates
-`~/.config/focustime/config.toml` if missing, and enables systemd user units for
-the watcher and, if no server is already answering on `http://127.0.0.1:5600`,
-for the ActivityWatch server.
+`install.sh` downloads and installs the prebuilt watcher and the bundled
+ActivityWatch server, creates `~/.config/focustime/config.toml` if missing, and
+enables the systemd user units for both. Each download is verified against the
+release `SHA256SUMS`, and re-running is idempotent (it skips binaries already at
+the plugin version).
+
+If a release has no binary for your architecture, or you prefer to compile it,
+set `FOCUSTIME_FROM_SOURCE=1` to build the watcher with `cargo`.
 
 ## Use
 
@@ -102,9 +116,12 @@ Categories live in ActivityWatch's settings, not in Focustime's config.
 ## Update
 
 ```bash
-omarchy plugin update felixzsh.focustime
-~/.config/omarchy/plugins/felixzsh.focustime/install.sh
+omarchy plugin update felixzsh.focustime \
+  && ~/.config/omarchy/plugins/felixzsh.focustime/install.sh
 ```
+
+`install.sh` only downloads the new watcher when its version differs from
+`manifest.json`.
 
 ## Uninstall
 
@@ -113,10 +130,30 @@ omarchy plugin update felixzsh.focustime
 omarchy plugin remove felixzsh.focustime
 ```
 
-`uninstall.sh --purge` also removes `~/.config/focustime`. ActivityWatch and its
-data are left untouched.
+`uninstall.sh` also removes the downloaded `aw-server-rust` binary in
+`~/.local/share/focustime`. `uninstall.sh --purge` also removes
+`~/.config/focustime`. ActivityWatch data in `~/.local/share/activitywatch` is
+left untouched.
+
+## Credits
+
+Focustime reuses [ActivityWatch](https://activitywatch.net)'s
+[`aw-server-rust`](https://github.com/ActivityWatch/aw-server-rust) (MPL-2.0)
+as its storage server instead of asking you to install ActivityWatch yourself.
+The binary is built unmodified from the commit that the latest ActivityWatch
+release pins in its `aw-server-rust` submodule; its license and resolved
+version are published with every Focustime release (`aw-server-rust-LICENSE`,
+`versions.json`). Focustime is not affiliated with the ActivityWatch project.
 
 ## Development
+
+Releases are built by `.github/workflows/release.yml` on every published
+release (tag `vX.Y.Z` must equal `manifest.json` `version`). It publishes the
+watcher and `aw-server-rust` for `x86_64` and `aarch64`, resolving the
+`aw-server-rust` commit from the `aw-server-rust` submodule of the latest
+ActivityWatch release (recorded in `versions.json` next to the assets).
+`workflow_dispatch` builds the same artifacts without publishing, optionally
+with an `aw_tag` input.
 
 The repo ships sample data in `tests/fixtures/report.json` and a generator in
 `tests/mock-report.sh` that builds sample Day, Week and Month charts for the
