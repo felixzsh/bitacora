@@ -22,8 +22,12 @@ BarWidget {
     readonly property bool iconOnly: root.settingBool("iconOnly", false)
 
     property bool popupOpen: false
+    property var insightPool: []
     property var insightCards: []
-    property var insightLastKeys: []
+    property int insightPage: 0
+    readonly property int insightPageSize: 2
+    readonly property int insightPageCount: Insights.pageCount(
+        root.insightPool, root.insightPageSize)
     readonly property bool opened: popupOpen
 
     function open() {
@@ -71,11 +75,11 @@ BarWidget {
 
     Timer {
         id: insightTimer
-        interval: 7000
+        interval: 20000
         repeat: true
         running: root.popupOpen && root.dataVisible
-            && root.insightCards.length > 0
-        onTriggered: root.refreshInsights()
+            && root.insightPageCount > 1
+        onTriggered: root.shiftInsightPage(1)
     }
 
     Translations {
@@ -904,18 +908,28 @@ BarWidget {
 
     function refreshInsights() {
         var pool = root.buildInsightPool()
-        if (!pool || pool.length === 0) {
+        root.insightPool = pool
+        var pages = Insights.pageCount(pool, root.insightPageSize)
+        if (pages === 0) {
+            root.insightPage = 0
             root.insightCards = []
-            root.insightLastKeys = []
             return
         }
-        var picked = Insights.pick(pool, 3, root.insightLastKeys,
-            Math.random)
-        root.insightCards = picked
-        var keys = []
-        for (var i = 0; i < picked.length; ++i)
-            keys.push(picked[i].key)
-        root.insightLastKeys = keys
+        if (root.insightPage >= pages)
+            root.insightPage = 0
+        root.insightCards = Insights.page(pool, root.insightPage,
+            root.insightPageSize)
+    }
+
+    function shiftInsightPage(delta) {
+        var pages = Insights.pageCount(root.insightPool, root.insightPageSize)
+        if (pages <= 1)
+            return
+        root.insightPage = Insights.shift(root.insightPage, delta, pages)
+        root.insightCards = Insights.page(root.insightPool, root.insightPage,
+            root.insightPageSize)
+        if (root.popupOpen)
+            insightTimer.restart()
     }
 
     function sunburstTooltipText(arc) {
@@ -2373,8 +2387,14 @@ BarWidget {
             RowLayout {
                 visible: root.dataVisible && root.insightCards.length > 0
                 width: parent.width
-                spacing: Style.space(6)
+                spacing: Style.space(4)
 
+                NavButton {
+                    visible: root.insightPageCount > 1
+                    glyph: "‹"
+                    Layout.alignment: Qt.AlignVCenter
+                    onActivated: root.shiftInsightPage(-1)
+                }
                 Repeater {
                     model: root.insightCards
                     StatCard {
@@ -2385,6 +2405,12 @@ BarWidget {
                             && String(modelData.valueColor).length > 0
                             ? modelData.valueColor : root.textColor
                     }
+                }
+                NavButton {
+                    visible: root.insightPageCount > 1
+                    glyph: "›"
+                    Layout.alignment: Qt.AlignVCenter
+                    onActivated: root.shiftInsightPage(1)
                 }
             }
 

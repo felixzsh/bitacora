@@ -4,42 +4,42 @@ const assert = require("assert")
 const Insights = require("../js/Insights.js")
 
 const pool = []
-for (let i = 0; i < 10; ++i)
+for (let i = 0; i < 8; ++i)
   pool.push({ key: "k" + i, value: i })
 const originalOrder = pool.map((card) => card.key)
 
-let seed = 12345
-const rng = () => {
-  seed = (seed * 1103515245 + 12345) % 2147483648
-  return seed / 2147483648
-}
+assert.strictEqual(Insights.pageCount(pool, 3), 3)
+assert.strictEqual(Insights.pageCount(pool.slice(0, 3), 3), 1)
+assert.strictEqual(Insights.pageCount([], 3), 0)
+assert.strictEqual(Insights.pageCount(pool, 0), 0)
 
-const first = Insights.pick(pool, 3, [], rng)
-assert.strictEqual(first.length, 3)
-assert.strictEqual(new Set(first.map((card) => card.key)).size, 3)
+// Pages slice the pool in order and the last page holds the remainder.
+assert.deepStrictEqual(
+  Insights.page(pool, 0, 3).map((card) => card.key), ["k0", "k1", "k2"])
+assert.deepStrictEqual(
+  Insights.page(pool, 1, 3).map((card) => card.key), ["k3", "k4", "k5"])
+assert.deepStrictEqual(
+  Insights.page(pool, 2, 3).map((card) => card.key), ["k6", "k7"])
 assert.deepStrictEqual(pool.map((card) => card.key), originalOrder)
 
-const second = Insights.pick(pool, 3,
-  first.map((card) => card.key), rng)
-assert.strictEqual(second.length, 3)
-assert.strictEqual(new Set(second.map((card) => card.key)).size, 3)
-for (const card of second)
-  assert.ok(!first.some((oldCard) => oldCard.key === card.key))
+// Out-of-range and negative indexes wrap around.
+assert.deepStrictEqual(
+  Insights.page(pool, 3, 3).map((card) => card.key), ["k0", "k1", "k2"])
+assert.deepStrictEqual(
+  Insights.page(pool, -1, 3).map((card) => card.key), ["k6", "k7"])
 
-// Small pool: may include previous keys, but still returns distinct cards.
-const small = [
-  { key: "a" }, { key: "b" }, { key: "c" }, { key: "d" },
-]
-const smallPick = Insights.pick(small, 3, ["a", "b", "c"], () => 0.4)
-assert.strictEqual(smallPick.length, 3)
-assert.strictEqual(new Set(smallPick.map((card) => card.key)).size, 3)
+// Fewer entries than the page size.
+assert.deepStrictEqual(
+  Insights.page(pool.slice(0, 2), 0, 3).map((card) => card.key), ["k0", "k1"])
 
-// Fewer entries than requested.
-const tiny = Insights.pick(pool.slice(0, 2), 3, [], () => 0.1)
-assert.strictEqual(tiny.length, 2)
-assert.strictEqual(new Set(tiny.map((card) => card.key)).size, 2)
+// Empty pool and invalid sizes.
+assert.deepStrictEqual(Insights.page([], 0, 3), [])
+assert.deepStrictEqual(Insights.page(pool, 0, 0), [])
 
-assert.deepStrictEqual(Insights.pick([], 3, [], rng), [])
-assert.deepStrictEqual(Insights.pick(pool, 0, [], rng), [])
+// Shift moves one page and wraps; single page stays at 0.
+assert.strictEqual(Insights.shift(0, 1, 3), 1)
+assert.strictEqual(Insights.shift(2, 1, 3), 0)
+assert.strictEqual(Insights.shift(0, -1, 3), 2)
+assert.strictEqual(Insights.shift(3, -1, 1), 0)
 
 console.log("insights.test.js: ok")

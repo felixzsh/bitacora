@@ -1,34 +1,33 @@
-// Rotating insight-card selection for Focustime.
-// Keeps the three visible cards distinct and avoids repeating the previous set
-// whenever the pool is large enough.
+// Manual insight-card paging for Focustime: a few cards per page, navigated
+// with the panel's prev/next buttons.
 
-function pick(pool, count, previousKeys, rng) {
+function pageCount(pool, size) {
   var list = pool || []
-  if (count <= 0 || list.length === 0)
+  if (!list.length || size <= 0)
+    return 0
+  return Math.ceil(list.length / size)
+}
+
+function page(pool, index, size) {
+  var list = pool || []
+  if (!list.length || size <= 0)
     return []
-  rng = rng || Math.random
-  var prev = {}
-  var previous = previousKeys || []
-  for (var i = 0; i < previous.length; ++i)
-    prev[String(previous[i])] = true
-  var fresh = []
-  for (i = 0; i < list.length; ++i) {
-    if (!prev[String(list[i].key)])
-      fresh.push(list[i])
-  }
-  var source = fresh.length >= count ? fresh : list.slice()
-  var shuffled = source.slice()
-  for (i = shuffled.length - 1; i > 0; --i) {
-    var j = Math.floor(rng() * (i + 1))
-    var tmp = shuffled[i]
-    shuffled[i] = shuffled[j]
-    shuffled[j] = tmp
-  }
-  return shuffled.slice(0, Math.min(count, shuffled.length))
+  var pages = pageCount(list, size)
+  var current = ((index % pages) + pages) % pages
+  var start = current * size
+  return list.slice(start, start + size)
+}
+
+function shift(index, delta, pages) {
+  if (pages <= 1)
+    return 0
+  return ((index + delta) % pages + pages) % pages
 }
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    pick: pick,
+    pageCount: pageCount,
+    page: page,
+    shift: shift,
   }
 }

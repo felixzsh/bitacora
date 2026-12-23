@@ -6,7 +6,7 @@ Focustime is an Omarchy shell plugin plus a small Rust watcher. It tracks the
 focused Hyprland window and idle time, stores them in an ActivityWatch server
 that Focustime installs and manages for you, and shows focused time per app and
 category in the bar, with a panel containing today's categories, a sunburst
-chart, top apps, a day timeline, a 7-day trend and rotating insight cards.
+chart, top apps, a day timeline, a 7-day trend and insight cards.
 
 ## Install
 
@@ -46,8 +46,9 @@ installer is `~/.config/omarchy/plugins/felixzsh.focustime/install.sh`.
   to all its children, or click a child to filter that child (click again to
   clear). Use the **Top apps** dropdown to switch the right column to **Top
   titles** or **Day by hour** (a horizontal stacked timeline for the 24 hours of
-  the day), and back. The three cards under the chart rotate randomly every
-  few seconds through a pool of insights; the yesterday comparison turns green
+  the day), and back. The two cards under the chart page through insights
+  automatically every 20 seconds, and the `‹` `›` buttons move them by hand;
+  the yesterday comparison turns green
   with `+` when today is higher and red with `-` when lower.
 
 ## Configuration
