@@ -172,7 +172,7 @@ pub fn run_afk(
                     last_error = None;
                 }
                 if last_error.as_deref() != Some(e.as_str()) {
-                    eprintln!("[bitacora] idle detection unavailable: {e}; retrying");
+                    eprintln!("[focustime] idle detection unavailable: {e}; retrying");
                     last_error = Some(e);
                 }
                 sleep_interruptible(&stop, retry_delay);

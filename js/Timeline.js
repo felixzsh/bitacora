@@ -1,4 +1,4 @@
-// Horizontal day-by-hour timeline model for Bitacora.
+// Horizontal day-by-hour timeline model for Focustime.
 // Builds 24 rows (one per local hour) with category slices stacked by time.
 
 function cleanLabel(label, id) {

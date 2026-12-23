@@ -10,7 +10,7 @@
   "hostname": "omarchy-pad",
   "current": {
     "app": "herdr-app",
-    "title": "herdr — bitacora",
+    "title": "herdr — focustime",
     "category": "AI>Coding Agents",
     "label": "AI › Coding Agents",
     "color": "#bb9af7",
@@ -42,7 +42,7 @@
       { "app": "obsidian", "seconds": 600.0, "category": "Knowledge>Notes & Docs", "label": "Knowledge>Notes & Docs", "color": "#e0af68" }
     ],
     "titles": [
-      { "title": "herdr — bitacora", "seconds": 6000.0, "category": "AI>Coding Agents", "label": "AI>Coding Agents", "color": "#bb9af7" },
+      { "title": "herdr — focustime", "seconds": 6000.0, "category": "AI>Coding Agents", "label": "AI>Coding Agents", "color": "#bb9af7" },
       { "title": "main.py - aw-nextblock - Visual Studio Code", "seconds": 3000.0, "category": "Development>Code", "label": "Development>Code", "color": "#7aa2f7" },
       { "title": "Discord | General | Testing", "seconds": 2700.0, "category": "Communication>Messaging", "label": "Communication>Messaging", "color": "#73daca" },
       { "title": "basecamp/omarchy - GitHub - Vivaldi", "seconds": 1800.0, "category": "Browsing>General Web", "label": "Browsing>General Web", "color": "#7dcfff" },

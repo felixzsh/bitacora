@@ -44,27 +44,27 @@ struct Opts {
 }
 
 fn help() -> &'static str {
-    "bitacora — ActivityWatch watcher and reporter for Hyprland\n\
+    "focustime — ActivityWatch watcher and reporter for Hyprland\n\
      \n\
      Usage:\n\
-       bitacora watch  [--config PATH] [--server URL]\n\
-       bitacora report [--config PATH] [--server URL]\n\
+       focustime watch  [--config PATH] [--server URL]\n\
+       focustime report [--config PATH] [--server URL]\n\
          [--view day|week|month] [--anchor YYYY-MM-DD]\n\
      \n\
      Commands:\n\
        watch        Track the active Hyprland window and idle state into ActivityWatch\n\
        report       Print a JSON summary of today and the last 7 days\n\
-       version      Print the bitacora version\n\
+       version      Print the focustime version\n\
      \n\
      Options:\n\
-       --config PATH   TOML config (default ~/.config/bitacora/config.toml)\n\
+       --config PATH   TOML config (default ~/.config/focustime/config.toml)\n\
        --server URL    ActivityWatch server (default http://127.0.0.1:5600)\n\
        --view VIEW     Chart range: day (default), week or month\n\
        --anchor DATE   Date YYYY-MM-DD inside the chart range (default today)\n\
        --select-start-ms MS, --select-end-ms MS\n\
                        Optional selected bar interval (unix milliseconds)\n\
      \n\
-     Categories are managed by ActivityWatch, not Bitacora. Bitacora reads them\n\
+     Categories are managed by ActivityWatch, not Focustime. Focustime reads them\n\
      from GET /api/0/settings; edit them in the ActivityWatch Web UI or through\n\
      the ActivityWatch REST API (POST /api/0/settings/<key>).\n"
 }
@@ -281,13 +281,13 @@ fn run_watch(opts: &Opts) -> Result<(), String> {
 
     if let Some(path) = &cfg.loaded_from {
         eprintln!(
-            "[bitacora] watching Hyprland -> {} (config {})",
+            "[focustime] watching Hyprland -> {} (config {})",
             server,
             path.display()
         );
     } else {
         eprintln!(
-            "[bitacora] watching Hyprland -> {} (default config)",
+            "[focustime] watching Hyprland -> {} (default config)",
             server
         );
     }
@@ -319,7 +319,7 @@ fn run_watch(opts: &Opts) -> Result<(), String> {
         if hyprland.is_none() {
             hyprland = Hyprland::discover();
             if hyprland.is_none() && !logged_wait {
-                eprintln!("[bitacora] waiting for Hyprland IPC socket…");
+                eprintln!("[focustime] waiting for Hyprland IPC socket…");
                 logged_wait = true;
             }
         }
@@ -347,7 +347,7 @@ fn run_watch(opts: &Opts) -> Result<(), String> {
                     window_bucket.update(&aw, data, Utc::now());
                 }
                 Err(e) => {
-                    eprintln!("[bitacora] {}", e);
+                    eprintln!("[focustime] {}", e);
                 }
             }
         }
@@ -429,7 +429,7 @@ fn run_report(opts: &Opts) -> Result<(), String> {
     let buckets = aw.list_buckets().map_err(|e| {
         format!(
             "cannot reach ActivityWatch at {server}: {e}\n\
-             is aw-server running? try: systemctl --user status bitacora-server"
+             is aw-server running? try: systemctl --user status focustime-server"
         )
     })?;
     let window_id = find_bucket(
@@ -490,7 +490,7 @@ fn run(args: &[String]) -> Result<(), String> {
         "watch" => run_watch(&opts),
         "report" => run_report(&opts),
         "version" | "--version" => {
-            println!("bitacora {}", env!("CARGO_PKG_VERSION"));
+            println!("focustime {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         other => Err(format!("unknown command: {other}\n\n{}", help())),
@@ -506,7 +506,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("bitacora: {e}");
+            eprintln!("focustime: {e}");
             ExitCode::from(2)
         }
     }

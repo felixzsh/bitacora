@@ -1,8 +1,8 @@
 {
-  "tooltip.today": "Bitacora · %1 today",
+  "tooltip.today": "Focustime · %1 today",
   "tooltip.current": "%1 (%2) · %3 today",
-  "tooltip.unavailable": "Bitacora",
-  "tooltip.error": "Bitacora · setup needed",
+  "tooltip.unavailable": "Focustime",
+  "tooltip.error": "Focustime · setup needed",
   "panel.day": "Day",
   "panel.week": "Week",
   "panel.month": "Month",

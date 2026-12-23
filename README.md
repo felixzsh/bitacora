@@ -1,8 +1,8 @@
-# Bitacora
+# Focustime
 
 Where your time goes on Omarchy, powered by ActivityWatch.
 
-Bitacora is an Omarchy shell plugin plus a small Rust watcher. It tracks the
+Focustime is an Omarchy shell plugin plus a small Rust watcher. It tracks the
 focused Hyprland window and idle time, sends the data to ActivityWatch, and
 shows focused time per app and category in the bar, with a panel containing
 today's categories (the sunburst center shows total time and the weighted
@@ -16,8 +16,8 @@ change vs yesterday, last 7 days, active days, busiest day, away time).
 - Rust (`cargo`) to build the watcher
 - ActivityWatch installed and running — download it from
   <https://activitywatch.net/downloads/>. The Python or Rust server both work:
-  Bitacora looks for `aw-server` or `aw-server-rust`, or you can point to it
-  with `AW_SERVER_BIN=/path/to/aw-server`. Bitacora includes its own window and
+  Focustime looks for `aw-server` or `aw-server-rust`, or you can point to it
+  with `AW_SERVER_BIN=/path/to/aw-server`. Focustime includes its own window and
   AFK watcher, so you do not need ActivityWatch's watchers running.
 
 If no ActivityWatch server binary is found, `install.sh` stops and asks you to
@@ -26,12 +26,12 @@ install ActivityWatch first.
 ## Install
 
 ```bash
-omarchy plugin add https://github.com/felixzsh/bitacora.git --enable
-~/.config/omarchy/plugins/felixzsh.bitacora/install.sh
+omarchy plugin add https://github.com/felixzsh/focustime.git --enable
+~/.config/omarchy/plugins/felixzsh.focustime/install.sh
 ```
 
-`install.sh` builds and installs the watcher (`~/.local/bin/bitacora`), creates
-`~/.config/bitacora/config.toml` if missing, and enables systemd user units for
+`install.sh` builds and installs the watcher (`~/.local/bin/focustime`), creates
+`~/.config/focustime/config.toml` if missing, and enables systemd user units for
 the watcher and, if no server is already answering on `http://127.0.0.1:5600`,
 for the ActivityWatch server.
 
@@ -52,8 +52,8 @@ for the ActivityWatch server.
 
 ## Configuration
 
-`~/.config/bitacora/config.toml` holds general settings; restart
-`bitacora-watcher.service` after changing `[general]`:
+`~/.config/focustime/config.toml` holds general settings; restart
+`focustime-watcher.service` after changing `[general]`:
 
 ```toml
 [general]
@@ -63,16 +63,16 @@ heartbeat_seconds = 20
 idle_seconds = 180
 ```
 
-There is no local categories file. Bitacora only reads the active categories
+There is no local categories file. Focustime only reads the active categories
 from ActivityWatch's server settings (`/api/0/settings`). Categories are
-managed by ActivityWatch, not Bitacora: edit them in the ActivityWatch Web UI
+managed by ActivityWatch, not Focustime: edit them in the ActivityWatch Web UI
 or through the ActivityWatch REST API (`GET /api/0/settings`,
 `POST /api/0/settings/<key>`):
 
 - Supports `category_sets` with `active_set_ids` (first set wins, primary
   `tombstones` hide secondary names), legacy `classes`, and the shipped
   ActivityWatch defaults when nothing was saved yet.
-- Bitacora simplifies categories to two levels (parent and child):
+- Focustime simplifies categories to two levels (parent and child):
   - Parents group children, are created with no rule, and require color and a
     productivity score.
   - Children use a regex rule on `app` and/or `title` (`select_keys`),
@@ -85,7 +85,7 @@ or through the ActivityWatch REST API (`GET /api/0/settings`,
 - `data.color` sets the category color (inherited from a parent when absent);
   `data.score` stores the productivity score.
 - The optional `data.ignore: true` extension drops matching time from
-  Bitacora's totals. The AFK watcher is a global always-on companion: its
+  Focustime's totals. The AFK watcher is a global always-on companion: its
   intervals mask every source, not just the focused window. Interval sources
   are intersected with non-AFK time; count metrics are scaled by the active
   fraction (instantaneous ones are dropped while AFK).
@@ -93,27 +93,27 @@ or through the ActivityWatch REST API (`GET /api/0/settings`,
 
 ## Data
 
-ActivityWatch stays in charge of storage. Bitacora writes the standard buckets
+ActivityWatch stays in charge of storage. Focustime writes the standard buckets
 `aw-watcher-window_<host>` and `aw-watcher-afk_<host>`, so ActivityWatch tools
 and queries can read them too. The AFK watcher always runs alongside window
 tracking and masks all source data, so away time never counts as focused time.
-Categories live in ActivityWatch's settings, not in Bitacora's config.
+Categories live in ActivityWatch's settings, not in Focustime's config.
 
 ## Update
 
 ```bash
-omarchy plugin update felixzsh.bitacora
-~/.config/omarchy/plugins/felixzsh.bitacora/install.sh
+omarchy plugin update felixzsh.focustime
+~/.config/omarchy/plugins/felixzsh.focustime/install.sh
 ```
 
 ## Uninstall
 
 ```bash
-~/.config/omarchy/plugins/felixzsh.bitacora/uninstall.sh
-omarchy plugin remove felixzsh.bitacora
+~/.config/omarchy/plugins/felixzsh.focustime/uninstall.sh
+omarchy plugin remove felixzsh.focustime
 ```
 
-`uninstall.sh --purge` also removes `~/.config/bitacora`. ActivityWatch and its
+`uninstall.sh --purge` also removes `~/.config/focustime`. ActivityWatch and its
 data are left untouched.
 
 ## Development

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mock source pipeline for Bitacora UI prototypes.
+"""Mock source pipeline for Focustime UI prototypes.
 
 Reads raw ActivityWatch-style buckets from fixtures/events.json, applies the
 global AFK mask, and derives per-source stats, dynamic top dimensions and

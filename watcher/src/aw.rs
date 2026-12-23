@@ -318,7 +318,7 @@ impl AwBucket {
             .last_log
             .map_or(true, |t| now.duration_since(t) >= Duration::from_secs(30));
         if should_log {
-            eprintln!("[bitacora] {}: {}", self.id, err);
+            eprintln!("[focustime] {}: {}", self.id, err);
             self.last_log = Some(now);
         }
     }

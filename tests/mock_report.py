@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generates a Bitacora mock report for any view (day/week/month) and anchor.
+"""Generates a Focustime mock report for any view (day/week/month) and anchor.
 
 Dev-only helper used by tests/mock-report.sh when mock mode is enabled.
 """
@@ -18,7 +18,7 @@ SOURCES = Path(__file__).resolve().parent / "fixtures" / "sources.json"
 
 APPS = [
     ("herdr-app", "AI>Coding Agents", "AI>Coding Agents", "#bb9af7",
-     "herdr — bitacora"),
+     "herdr — focustime"),
     ("code", "Development>Code", "Development>Code", "#7aa2f7",
      "main.py - aw-nextblock - Visual Studio Code"),
     ("obsidian", "Knowledge>Notes & Docs", "Knowledge>Notes & Docs", "#e0af68",

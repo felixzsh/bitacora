@@ -9,11 +9,11 @@ import "js/Sunburst.js" as Sunburst
 import "js/Timeline.js" as Timeline
 import "js/Insights.js" as Insights
 
-// Bar widget + popup panel for Bitacora.
+// Bar widget + popup panel for Focustime.
 // All aggregation happens in the Rust helper; this file only renders data.
 BarWidget {
     id: root
-    moduleName: "felixzsh.bitacora"
+    moduleName: "felixzsh.focustime"
 
     readonly property var service: bar && bar.shell
         ? bar.shell.serviceFor(root.moduleName)
@@ -1056,7 +1056,7 @@ BarWidget {
     function installCommand() {
         var dir = root.pluginDir()
         if (!dir || dir.charAt(0) !== "/")
-            dir = "~/.config/omarchy/plugins/felixzsh.bitacora"
+            dir = "~/.config/omarchy/plugins/felixzsh.focustime"
         return dir + "/install.sh"
     }
 

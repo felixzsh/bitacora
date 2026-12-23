@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Toggles Bitacora's mock report for UI work. Only available when the plugin
+# Toggles Focustime's mock report for UI work. Only available when the plugin
 # installed in Omarchy points to a local checkout (not a GitHub install).
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PLUGIN_ID="felixzsh.bitacora"
+PLUGIN_ID="felixzsh.focustime"
 PLUGIN_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/$PLUGIN_ID"
-CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/bitacora"
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/focustime"
 MARKER="$CONFIG_DIR/mock-report.json"
 FIXTURE="$REPO_DIR/tests/fixtures/report.json"
 

@@ -31,7 +31,7 @@ struct RawConfig {
 #[derive(Debug, Clone)]
 pub struct Config {
     pub general: General,
-    /// Filled from ActivityWatch settings by `bitacora report`.
+    /// Filled from ActivityWatch settings by `focustime report`.
     pub categories: Categories,
     pub loaded_from: Option<PathBuf>,
 }
@@ -47,7 +47,7 @@ impl Default for Config {
 }
 
 pub fn default_config_path() -> PathBuf {
-    if let Ok(p) = std::env::var("BITACORA_CONFIG") {
+    if let Ok(p) = std::env::var("FOCUSTIME_CONFIG") {
         if !p.trim().is_empty() {
             return PathBuf::from(p);
         }
@@ -62,7 +62,7 @@ pub fn default_config_path() -> PathBuf {
                 .map(|h| PathBuf::from(h).join(".config"))
         })
         .unwrap_or_else(|| PathBuf::from("."));
-    base.join("bitacora").join("config.toml")
+    base.join("focustime").join("config.toml")
 }
 
 fn parse_raw(text: &str, path: &Path) -> Result<RawConfig, String> {
@@ -141,7 +141,7 @@ mod tests {
 
     #[test]
     fn missing_config_uses_defaults() {
-        let c = Config::load(Path::new("/nonexistent/bitacora/config.toml")).unwrap();
+        let c = Config::load(Path::new("/nonexistent/focustime/config.toml")).unwrap();
         assert_eq!(c.general.poll_seconds, 1.0);
         assert_eq!(c.general.server, "http://127.0.0.1:5600");
         assert!(c.loaded_from.is_none());

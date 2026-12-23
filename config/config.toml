@@ -1,11 +1,11 @@
-# Bitacora configuration
-# Location: ~/.config/bitacora/config.toml
+# Focustime configuration
+# Location: ~/.config/focustime/config.toml
 #
 # Categories are managed in ActivityWatch's server settings (Web UI or REST API)
-# and only read by Bitacora.
+# and only read by Focustime.
 #
 # Restart the watcher after changing [general]:
-#   systemctl --user restart bitacora-watcher.service
+#   systemctl --user restart focustime-watcher.service
 
 [general]
 server = "http://127.0.0.1:5600"

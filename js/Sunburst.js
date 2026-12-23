@@ -1,4 +1,4 @@
-// Two-level sunburst model for Bitacora's category chart.
+// Two-level sunburst model for Focustime's category chart.
 // Input is the flat `categories` list from the Rust report; ids may be
 // "Parent>Child" (or a single flat id). Pure JS so it can be node-tested.
 

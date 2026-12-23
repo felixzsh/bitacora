@@ -7,11 +7,11 @@
       "hostname": "omarchy-pad",
       "created": "2026-12-20T08:00:00-06:00",
       "events": [
-        {"timestamp": "2026-12-20T08:30:00-06:00", "duration": 1800.0, "data": {"app": "herdr-app", "title": "herdr — bitacora"}},
+        {"timestamp": "2026-12-20T08:30:00-06:00", "duration": 1800.0, "data": {"app": "herdr-app", "title": "herdr — focustime"}},
         {"timestamp": "2026-12-20T09:00:00-06:00", "duration": 420.0, "data": {"app": "code", "title": "main.py - aw-nextblock - Visual Studio Code"}},
-        {"timestamp": "2026-12-20T10:00:00-06:00", "duration": 600.0, "data": {"app": "zen-browser", "title": "GitHub - felixzsh/bitacora"}},
+        {"timestamp": "2026-12-20T10:00:00-06:00", "duration": 600.0, "data": {"app": "zen-browser", "title": "GitHub - felixzsh/focustime"}},
         {"timestamp": "2026-12-20T10:30:00-06:00", "duration": 300.0, "data": {"app": "obsidian", "title": "Notas - Obsidian"}},
-        {"timestamp": "2026-12-20T13:00:00-06:00", "duration": 600.0, "data": {"app": "code", "title": "report.rs - activity-tracker - Visual Studio Code"}},
+        {"timestamp": "2026-12-20T13:00:00-06:00", "duration": 600.0, "data": {"app": "code", "title": "report.rs - focustime - Visual Studio Code"}},
         {"timestamp": "2026-12-20T14:00:00-06:00", "duration": 900.0, "data": {"app": "slack", "title": "Discord | General | Testing"}}
       ]
     },
@@ -35,7 +35,7 @@
       "created": "2026-12-20T08:00:00-06:00",
       "events": [
         {"timestamp": "2026-12-20T10:05:00-06:00", "duration": 900.0, "data": {"url": "https://docs.activitywatch.net/en/latest/watchers.html", "title": "Watchers - ActivityWatch", "audible": false, "incognito": false}},
-        {"timestamp": "2026-12-20T10:25:00-06:00", "duration": 900.0, "data": {"url": "https://github.com/felixzsh/bitacora", "title": "GitHub - felixzsh/bitacora", "audible": false, "incognito": false}},
+        {"timestamp": "2026-12-20T10:25:00-06:00", "duration": 900.0, "data": {"url": "https://github.com/felixzsh/focustime", "title": "GitHub - felixzsh/focustime", "audible": false, "incognito": false}},
         {"timestamp": "2026-12-20T10:45:00-06:00", "duration": 600.0, "data": {"url": "https://omarchy.org", "title": "Omarchy", "audible": false, "incognito": false}},
         {"timestamp": "2026-12-20T12:10:00-06:00", "duration": 1200.0, "data": {"url": "https://news.ycombinator.com", "title": "Hacker News", "audible": false, "incognito": false}}
       ]
@@ -47,9 +47,9 @@
       "hostname": "omarchy-pad",
       "created": "2026-12-20T08:00:00-06:00",
       "events": [
-        {"timestamp": "2026-12-20T09:30:00-06:00", "duration": 900.0, "data": {"project": "activity-tracker", "file": "watcher/src/report.rs", "language": "rust", "branch": "main"}},
-        {"timestamp": "2026-12-20T10:00:00-06:00", "duration": 600.0, "data": {"project": "bitacora", "file": "BarWidget.qml", "language": "qml", "branch": "main"}},
-        {"timestamp": "2026-12-20T12:10:00-06:00", "duration": 1200.0, "data": {"project": "activity-tracker", "file": "tests/mock_report.py", "language": "python", "branch": "main"}},
+        {"timestamp": "2026-12-20T09:30:00-06:00", "duration": 900.0, "data": {"project": "focustime", "file": "watcher/src/report.rs", "language": "rust", "branch": "main"}},
+        {"timestamp": "2026-12-20T10:00:00-06:00", "duration": 600.0, "data": {"project": "focustime", "file": "BarWidget.qml", "language": "qml", "branch": "main"}},
+        {"timestamp": "2026-12-20T12:10:00-06:00", "duration": 1200.0, "data": {"project": "focustime", "file": "tests/mock_report.py", "language": "python", "branch": "main"}},
         {"timestamp": "2026-12-20T13:00:00-06:00", "duration": 600.0, "data": {"project": "apuntes", "file": "Notas.md", "language": "markdown", "branch": "main"}}
       ]
     },

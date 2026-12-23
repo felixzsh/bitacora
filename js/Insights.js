@@ -1,4 +1,4 @@
-// Rotating insight-card selection for Bitacora.
+// Rotating insight-card selection for Focustime.
 // Keeps the three visible cards distinct and avoids repeating the previous set
 // whenever the pool is large enough.
 

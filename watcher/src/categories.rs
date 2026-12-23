@@ -161,7 +161,7 @@ fn name_key(name: &[String]) -> String {
     serde_json::to_string(name).unwrap_or_default()
 }
 
-// Bitacora's simplified taxonomy supports two levels: parent and child.
+// Focustime's simplified taxonomy supports two levels: parent and child.
 // Deeper ActivityWatch paths collapse into a single child label.
 fn flatten_name(name: &[String]) -> Vec<String> {
     if name.len() <= 2 {

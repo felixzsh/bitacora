@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Installs Bitacora: Rust watcher, config and systemd user units.
+# Installs Focustime: Rust watcher, config and systemd user units.
 # Requires aw-server-rust to be installed already (see README).
 # Idempotent; safe to re-run after `git pull`.
 set -euo pipefail
 
 PLUGIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BIN_DIR="${XDG_BIN_HOME:-$HOME/.local/bin}"
-BIN="$BIN_DIR/bitacora"
-CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/bitacora"
+BIN="$BIN_DIR/focustime"
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/focustime"
 CONFIG_FILE="$CONFIG_DIR/config.toml"
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
-SERVER_UNIT="bitacora-server.service"
-WATCHER_UNIT="bitacora-watcher.service"
+SERVER_UNIT="focustime-server.service"
+WATCHER_UNIT="focustime-watcher.service"
 
 say() { printf '\033[1m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[33mwarning:\033[0m %s\n' "$*" >&2; }
@@ -43,14 +43,14 @@ if [[ ! -x "$SERVER_BIN" ]]; then
   die "el servidor de ActivityWatch no es ejecutable o no existe: $SERVER_BIN"
 fi
 
-say "Building bitacora"
+say "Building focustime"
 # Keep build artifacts outside the plugin directory: Omarchy's shell watches
 # ~/.config/omarchy/plugins recursively and reloads local plugins on changes.
-CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/bitacora"
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/focustime"
 TARGET_DIR="$CACHE_DIR/cargo-target"
 mkdir -p "$TARGET_DIR"
 CARGO_TARGET_DIR="$TARGET_DIR" cargo build --release --manifest-path "$PLUGIN_DIR/watcher/Cargo.toml"
-install -Dm755 "$TARGET_DIR/release/bitacora" "$BIN"
+install -Dm755 "$TARGET_DIR/release/focustime" "$BIN"
 
 # --- Config ----------------------------------------------------------------
 mkdir -p "$CONFIG_DIR"
@@ -82,7 +82,7 @@ else
   say "Writing $SERVER_UNIT"
   cat > "$UNIT_DIR/$SERVER_UNIT" <<EOF
 [Unit]
-Description=ActivityWatch server for Bitacora
+Description=ActivityWatch server for Focustime
 After=network.target
 
 [Service]
@@ -101,7 +101,7 @@ fi
 say "Writing $WATCHER_UNIT"
 cat > "$UNIT_DIR/$WATCHER_UNIT" <<EOF
 [Unit]
-Description=Bitacora watcher (Hyprland windows + idle)
+Description=Focustime watcher (Hyprland windows + idle)
 After=graphical-session.target omarchy-hyprland.service${after_server}
 PartOf=graphical-session.target
 ${wants_line}

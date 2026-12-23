@@ -2,7 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Shared service for the Bitacora plugin: runs `bitacora report` on a timer,
+// Shared service for the Focustime plugin: runs `focustime report` on a timer,
 // keeps the parsed JSON and exposes it to the bar widget.
 Item {
     id: root
@@ -16,20 +16,20 @@ Item {
 
     readonly property string home: Quickshell.env("HOME")
     readonly property string binPath: {
-        var custom = Quickshell.env("BITACORA_BIN")
+        var custom = Quickshell.env("FOCUSTIME_BIN")
         return custom && custom.length > 0
             ? custom
-            : root.home + "/.local/bin/bitacora"
+            : root.home + "/.local/bin/focustime"
     }
     readonly property string configPath: {
-        var custom = Quickshell.env("BITACORA_CONFIG")
+        var custom = Quickshell.env("FOCUSTIME_CONFIG")
         return custom && custom.length > 0
             ? custom
-            : root.home + "/.config/bitacora/config.toml"
+            : root.home + "/.config/focustime/config.toml"
     }
     // Written by dev/mock.sh on local installs; read on every refresh.
     readonly property string mockPath: root.home
-        + "/.config/bitacora/mock-report.json"
+        + "/.config/focustime/mock-report.json"
     readonly property string mockScript: {
         var url = String(Qt.resolvedUrl("tests/mock-report.sh"))
         return url.indexOf("file://") === 0 ? url.slice(7) : url
@@ -164,7 +164,7 @@ Item {
             + '--view "$view" --anchor "$anchor" "$@"; fi'
         proc.command = [
             "/bin/bash", "-c", refreshScript,
-            "bitacora", root.binPath, root.configPath, root.mockPath,
+            "focustime", root.binPath, root.configPath, root.mockPath,
             root.mockScript, root.view, root.anchor
         ].concat(extra)
         proc.running = true
@@ -214,7 +214,7 @@ Item {
                 var msg = root.stderrText.trim()
                 root.error = msg.length > 0
                     ? msg
-                    : "bitacora exited with " + exitCode
+                    : "focustime exited with " + exitCode
             }
             if (root.pendingRefresh) {
                 root.pendingRefresh = false

@@ -1,12 +1,12 @@
 [package]
-name = "bitacora"
+name = "focustime"
 version = "0.1.0"
 edition = "2021"
 description = "Low-overhead ActivityWatch watcher and reporter for Hyprland / Omarchy"
 license = "MIT"
 
 [[bin]]
-name = "bitacora"
+name = "focustime"
 path = "src/main.rs"
 
 [dependencies]

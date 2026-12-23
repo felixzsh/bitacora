@@ -1,4 +1,4 @@
-// Pure helper functions for the Bitacora panel.
+// Pure helper functions for the Focustime panel.
 // Kept free of QML imports so they can be tested with plain node.
 
 function validColor(value) {
