@@ -153,8 +153,9 @@ BarWidget {
                 value: "categories",
                 label: root.viewLabel("categories")
             })
-        if (root.activeUnit === "duration" && root.stats
-                && root.stats.segments && root.stats.segments.length > 0)
+        if (root.activeUnit === "duration" && root.timelineStats
+                && root.timelineStats.segments
+                && root.timelineStats.segments.length > 0)
             out.push({
                 value: "timeline",
                 label: root.viewLabel("timeline")
@@ -252,10 +253,23 @@ BarWidget {
     readonly property var sunburstParents: root.sunburstModel.parents
     readonly property bool sunburstVisible: root.statsTotal > 0
         && root.sunburstParents.length > 0
+    readonly property bool hourSelectionActive: {
+        if (!root.service || !root.selection || !root.selection.day)
+            return false
+        var day = root.selection.day
+        return root.service.selectionStartMs > Number(day.start_ms || 0)
+            || root.service.selectionEndMs < Number(day.end_ms || 0)
+    }
+    // Timeline keeps the full selected day even when a narrower hour range
+    // is selected for the app/title lists.
+    readonly property var timelineStats: root.selection && root.selection.day
+        ? root.selection.day : root.stats
     readonly property var timelineModel: Timeline.build(
-        root.stats && root.stats.segments ? root.stats.segments : [],
-        root.categories || [],
-        root.activeCategory,
+        root.timelineStats && root.timelineStats.segments
+            ? root.timelineStats.segments : [],
+        root.timelineStats && root.timelineStats.categories
+            ? root.timelineStats.categories : (root.categories || []),
+        root.hourSelectionActive ? "" : root.activeCategory,
         Commons.Color.accent)
     readonly property string activeCategory: {
         if (!root.categoryFilter)
@@ -758,6 +772,78 @@ BarWidget {
         if (bar.is_future === true)
             return 0.16
         return root.chartBarValue(bar) > 0 ? 0.52 : 0.22
+    }
+
+    function timelineDayRange() {
+        var day = root.selection && root.selection.day
+            ? root.selection.day : null
+        if (day && Number(day.start_ms) > 0 && Number(day.end_ms) > 0)
+            return { start: Number(day.start_ms), end: Number(day.end_ms) }
+        var base = -1
+        if (root.service && root.service.selectionStartMs >= 0)
+            base = Number(root.service.selectionStartMs)
+        else if (root.report && Number(root.report.day_start_ms) > 0)
+            base = Number(root.report.day_start_ms)
+        var d = base >= 0 ? new Date(base) : new Date()
+        d.setHours(0, 0, 0, 0)
+        return {
+            start: d.getTime(),
+            end: new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1,
+                0, 0, 0, 0).getTime()
+        }
+    }
+
+    function timelineHourRange(hour) {
+        var day = root.timelineDayRange()
+        var base = new Date(day.start)
+        var h = Math.max(0, Math.min(23, Number(hour) || 0))
+        return {
+            start: new Date(base.getFullYear(), base.getMonth(),
+                base.getDate(), h, 0, 0, 0).getTime(),
+            end: new Date(base.getFullYear(), base.getMonth(),
+                base.getDate(), h + 1, 0, 0, 0).getTime()
+        }
+    }
+
+    function timelineSelectionMatches(hour, category) {
+        if (!root.service || root.service.selectionStartMs < 0)
+            return false
+        var range = root.timelineHourRange(hour)
+        return root.service.selectionStartMs === range.start
+            && root.service.selectionEndMs === range.end
+            && String(root.categoryFilter || "") === String(category || "")
+    }
+
+    function toggleTimelineSelection(hour, category) {
+        if (!root.service || hour < 0)
+            return
+        var cat = String(category || "")
+        if (root.timelineSelectionMatches(hour, cat)) {
+            root.clearTimelineSelection()
+            return
+        }
+        var range = root.timelineHourRange(hour)
+        if (range.start < 0 || range.end <= range.start)
+            return
+        root.categoryFilter = cat
+        root.service.selectRange(range.start, range.end)
+    }
+
+    function clearTimelineSelection() {
+        if (!root.service)
+            return
+        var day = root.selection && root.selection.day
+            ? root.selection.day : null
+        root.categoryFilter = ""
+        var todayStart = root.report && Number(root.report.day_start_ms) > 0
+            ? Number(root.report.day_start_ms) : -1
+        if (day && Number(day.start_ms) > 0
+                && Number(day.start_ms) !== todayStart) {
+            root.service.selectRange(Number(day.start_ms),
+                Number(day.end_ms))
+        } else {
+            root.service.clearSelection()
+        }
     }
 
     function timelineTooltipText(info) {
@@ -2378,11 +2464,10 @@ BarWidget {
                         readonly property real rowHeight: Math.max(1,
                             (contentHeight - topPad - bottomPad) / 24)
                         readonly property var hoveredSlice: {
-                            if (!timelineHover.hovered)
+                            if (!timelineMouse.containsMouse)
                                 return null
-                            var p = timelineHover.point.position
                             return Timeline.sliceAt(root.timelineModel,
-                                p.x, p.y + timelineFlick.contentY,
+                                timelineMouse.mouseX, timelineMouse.mouseY,
                                 barsWidth, contentHeight, labelWidth,
                                 topPad, bottomPad)
                         }
@@ -2390,10 +2475,20 @@ BarWidget {
                             ? hoveredSlice.hour : -1
                         readonly property int hoveredSliceIndex: hoveredSlice
                             ? hoveredSlice.index : -1
-
-                        HoverHandler {
-                            id: timelineHover
+                        readonly property int selectedHour: {
+                            if (!root.hourSelectionActive || !root.service)
+                                return -1
+                            var day = new Date(root.timelineDayRange().start)
+                            var sel = new Date(
+                                root.service.selectionStartMs)
+                            if (sel.getFullYear() !== day.getFullYear()
+                                    || sel.getMonth() !== day.getMonth()
+                                    || sel.getDate() !== day.getDate())
+                                return -1
+                            return sel.getHours()
                         }
+                        readonly property string selectedCategory:
+                            root.hourSelectionActive ? root.activeCategory : ""
 
                         Flickable {
                             id: timelineFlick
@@ -2426,11 +2521,17 @@ BarWidget {
                                     property int hoveredHour: timelineView.hoveredHour
                                     property int hoveredSliceIndex:
                                         timelineView.hoveredSliceIndex
+                                    property int selectedHour:
+                                        timelineView.selectedHour
+                                    property string selectedCategory:
+                                        timelineView.selectedCategory
                                     property color track: root.trackColor
                                     property color ink: root.textColor
                                     onModelChanged: requestPaint()
                                     onHoveredHourChanged: requestPaint()
                                     onHoveredSliceIndexChanged: requestPaint()
+                                    onSelectedHourChanged: requestPaint()
+                                    onSelectedCategoryChanged: requestPaint()
                                     onTrackChanged: requestPaint()
                                     onInkChanged: requestPaint()
                                     onWidthChanged: requestPaint()
@@ -2484,21 +2585,30 @@ BarWidget {
                                                 var isHovered =
                                                     i === hoveredHour
                                                     && j === hoveredSliceIndex
+                                                var isSelected =
+                                                    i === selectedHour
+                                                    && selectedCategory
+                                                        .length > 0
+                                                    && String(s.id || "")
+                                                        === selectedCategory
                                                 var sx = barX
                                                     + s.startFrac * barW
                                                 var drawW = Math.max(1, sw)
                                                 ctx.fillStyle = s.color
                                                 ctx.globalAlpha = anyHover
                                                     ? (isHovered
+                                                        || isSelected
                                                         ? 1.0 : 0.42)
-                                                    : 0.88
+                                                    : (isSelected
+                                                        ? 1.0 : 0.88)
                                                 ctx.fillRect(sx, y,
                                                     drawW, barH)
-                                                if (isHovered
+                                                if ((isHovered || isSelected)
                                                         && drawW >= 2) {
                                                     ctx.globalAlpha = 0.9
                                                     ctx.strokeStyle = ink
-                                                    ctx.lineWidth = 1
+                                                    ctx.lineWidth =
+                                                        isSelected ? 1.5 : 1
                                                     ctx.strokeRect(
                                                         sx + 0.5,
                                                         y + 0.5,
@@ -2530,6 +2640,32 @@ BarWidget {
                                             ? root.textColor : root.dimText
                                         font.family: Style.font.family
                                         font.pixelSize: Style.font.caption
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: timelineMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    acceptedButtons: Qt.LeftButton
+                                    cursorShape:
+                                        timelineView.hoveredSlice !== null
+                                        ? Qt.PointingHandCursor
+                                        : Qt.ArrowCursor
+                                    onClicked: function(mouse) {
+                                        var hit = Timeline.sliceAt(
+                                            root.timelineModel,
+                                            mouse.x, mouse.y,
+                                            timelineView.barsWidth,
+                                            timelineView.contentHeight,
+                                            timelineView.labelWidth,
+                                            timelineView.topPad,
+                                            timelineView.bottomPad)
+                                        if (hit && hit.slice) {
+                                            root.toggleTimelineSelection(
+                                                hit.hour,
+                                                String(hit.slice.id || ""))
+                                        }
                                     }
                                 }
                             }

@@ -116,6 +116,16 @@ pub struct ChartOut {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct DayContextOut {
+    pub date: String,
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub total_seconds: f64,
+    pub categories: Vec<CategoryOut>,
+    pub segments: Vec<SegmentOut>,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct SelectionOut {
     pub start_ms: i64,
     pub end_ms: i64,
@@ -130,6 +140,9 @@ pub struct SelectionOut {
     pub longest_session_app: String,
     pub switches: u32,
     pub peak_hour: Option<u32>,
+    // Full local day containing the selection, so the panel can keep showing
+    // the day-by-hour chart while lists filter to a narrower hour selection.
+    pub day: Option<DayContextOut>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -548,7 +561,7 @@ pub fn build_chart(
     }
 }
 
-fn build_selection(
+fn selection_for_range(
     cfg: &Config,
     now: DateTime<Utc>,
     sel_start: i64,
@@ -691,7 +704,40 @@ fn build_selection(
         longest_session_app: longest_app,
         switches,
         peak_hour,
+        day: None,
     }
+}
+
+fn local_day_bounds(ts_ms: i64, fallback_date: NaiveDate) -> (NaiveDate, i64, i64) {
+    let date = DateTime::<Utc>::from_timestamp_millis(ts_ms)
+        .map(|dt| dt.with_timezone(&Local).date_naive())
+        .unwrap_or(fallback_date);
+    let start = local_midnight(date).timestamp_millis();
+    let end = local_midnight(date.succ_opt().unwrap_or(date)).timestamp_millis();
+    (date, start, end)
+}
+
+fn build_selection(
+    cfg: &Config,
+    now: DateTime<Utc>,
+    sel_start: i64,
+    sel_end: i64,
+    window_events: &[Event],
+    afk_events: &[Event],
+) -> SelectionOut {
+    let mut sel = selection_for_range(cfg, now, sel_start, sel_end, window_events, afk_events);
+    let today = now.with_timezone(&Local).date_naive();
+    let (date, day_start, day_end) = local_day_bounds(sel_start, today);
+    let day = selection_for_range(cfg, now, day_start, day_end, window_events, afk_events);
+    sel.day = Some(DayContextOut {
+        date: date.format("%Y-%m-%d").to_string(),
+        start_ms: day_start,
+        end_ms: day_end,
+        total_seconds: day.total_seconds,
+        categories: day.categories,
+        segments: day.segments,
+    });
+    sel
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1377,6 +1423,11 @@ mod tests {
         assert!(sel.segments.iter().all(|s| s.category == "dev"));
         assert_eq!(sel.longest_session_seconds, 1800.0);
         assert_eq!(sel.switches, 0);
+        let sel_day = sel.day.as_ref().expect("day context");
+        assert_eq!(sel_day.date, "2026-12-20");
+        assert_eq!(sel_day.start_ms, local_dt(date, 0, 0).timestamp_millis());
+        assert_eq!(sel_day.end_ms, local_dt(date.succ_opt().unwrap(), 0, 0).timestamp_millis());
+        assert_eq!(sel_day.total_seconds, 6300.0);
 
         // Selecting the 10:00-11:00 bar must match the chart bar exactly.
         let chart = build_chart(&cfg, View::Day, date, now, &windows, &afks);
@@ -1388,5 +1439,15 @@ mod tests {
         let app_sum: f64 = hour.apps.iter().map(|a| a.seconds).sum();
         assert_eq!(cat_sum, hour.total_seconds);
         assert_eq!(app_sum, hour.total_seconds);
+        // The hour selection keeps the full day context for the timeline.
+        let hour_day = hour.day.as_ref().expect("day context for hour");
+        assert_eq!(hour_day.total_seconds, 6300.0);
+        assert!(hour_day.segments.len() > hour.segments.len());
+        let day_seg_seconds: f64 = hour_day
+            .segments
+            .iter()
+            .map(|s| (s.end_ms - s.start_ms) as f64 / 1000.0)
+            .sum();
+        assert_eq!(day_seg_seconds, 6300.0);
     }
 }

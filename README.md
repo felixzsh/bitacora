@@ -47,7 +47,9 @@ installer is `~/.config/omarchy/plugins/felixzsh.focustime/install.sh`.
   clear). Click an app in **Apps** to see only that app's **Titles**
   (a tag with `×` clears it). Use the **Apps** dropdown to switch the right
   column to **Titles** or **Day by hour** (a horizontal stacked timeline for
-  the 24 hours of the day), and back. The two cards under the chart page insights
+  the 24 hours of the day), and back. Click a colored block in **Day by hour**
+  to filter apps and insights to that hour and category (click it again to
+  clear). The two cards under the chart page insights
   automatically every 20 seconds, and the `‹` `›` buttons move them by hand;
   the yesterday comparison turns green
   with `+` when today is higher and red with `-` when lower.
