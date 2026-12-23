@@ -42,11 +42,12 @@ installer is `~/.config/omarchy/plugins/felixzsh.focustime/install.sh`.
 - In the panel: **Day | Week | Month** and the arrows pick the chart range;
   click a bar to filter categories, apps and insights to that hour/day, click
   it again to clear the filter. The sunburst shows parent categories in its
-  inner ring and children in the outer ring; click a parent to filter Top apps
+  inner ring and children in the outer ring; click a parent to filter Apps
   to all its children, or click a child to filter that child (click again to
-  clear). Use the **Top apps** dropdown to switch the right column to **Top
-  titles** or **Day by hour** (a horizontal stacked timeline for the 24 hours of
-  the day), and back. The two cards under the chart page through insights
+  clear). Click an app in **Apps** to see only that app's **Titles**
+  (a tag with `×` clears it). Use the **Apps** dropdown to switch the right
+  column to **Titles** or **Day by hour** (a horizontal stacked timeline for
+  the 24 hours of the day), and back. The two cards under the chart page insights
   automatically every 20 seconds, and the `‹` `›` buttons move them by hand;
   the yesterday comparison turns green
   with `+` when today is higher and red with `-` when lower.

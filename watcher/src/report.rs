@@ -35,7 +35,11 @@ pub struct TitleOut {
     pub label: String,
     pub color: String,
     pub by_category: Vec<CategoryOut>,
+    pub by_app: Vec<AppOut>,
 }
+
+// title -> (total ms, ms per category, ms per app with its own category split)
+type TitleAgg = (i64, HashMap<usize, i64>, HashMap<String, (i64, HashMap<usize, i64>)>);
 
 #[derive(Debug, Clone, Serialize)]
 pub struct SegmentOut {
@@ -361,13 +365,10 @@ fn app_outputs(
     out
 }
 
-fn title_outputs(
-    map: HashMap<String, (i64, HashMap<usize, i64>)>,
-    categories: &Categories,
-) -> Vec<TitleOut> {
+fn title_outputs(map: HashMap<String, TitleAgg>, categories: &Categories) -> Vec<TitleOut> {
     let mut out: Vec<TitleOut> = map
         .into_iter()
-        .map(|(title, (ms, cats))| {
+        .map(|(title, (ms, cats, apps))| {
             let (category, label, color, by_category) = best_category(&cats, categories);
             TitleOut {
                 title,
@@ -376,6 +377,7 @@ fn title_outputs(
                 label,
                 color,
                 by_category,
+                by_app: app_outputs(apps, categories),
             }
         })
         .collect();
@@ -600,7 +602,7 @@ fn build_selection(
 
     let mut today_cat_ms: HashMap<usize, i64> = HashMap::new();
     let mut app_map: HashMap<String, (i64, HashMap<usize, i64>)> = HashMap::new();
-    let mut title_map: HashMap<String, (i64, HashMap<usize, i64>)> = HashMap::new();
+    let mut title_map: HashMap<String, TitleAgg> = HashMap::new();
     let mut hours = [0.0f64; 24];
     let mut total_ms = 0i64;
     for p in &pieces {
@@ -615,9 +617,15 @@ fn build_selection(
         if !p.title.is_empty() {
             let entry = title_map
                 .entry(p.title.clone())
-                .or_insert_with(|| (0, HashMap::new()));
+                .or_insert_with(|| (0, HashMap::new(), HashMap::new()));
             entry.0 += ms;
             *entry.1.entry(p.cat).or_insert(0) += ms;
+            let app_entry = entry
+                .2
+                .entry(p.app.clone())
+                .or_insert_with(|| (0, HashMap::new()));
+            app_entry.0 += ms;
+            *app_entry.1.entry(p.cat).or_insert(0) += ms;
         }
         add_hours(&mut hours, p.start, p.end);
     }
@@ -852,7 +860,7 @@ pub fn build_report(
     // --- Today stats -----------------------------------------------------
     let mut today_cat_ms: HashMap<usize, i64> = HashMap::new();
     let mut app_map: HashMap<String, (i64, HashMap<usize, i64>)> = HashMap::new();
-    let mut title_map: HashMap<String, (i64, HashMap<usize, i64>)> = HashMap::new();
+    let mut title_map: HashMap<String, TitleAgg> = HashMap::new();
     let mut hours = [0.0f64; 24];
     let mut total_ms = 0i64;
     for p in &today_pieces {
@@ -867,9 +875,15 @@ pub fn build_report(
         if !p.title.is_empty() {
             let entry = title_map
                 .entry(p.title.clone())
-                .or_insert_with(|| (0, HashMap::new()));
+                .or_insert_with(|| (0, HashMap::new(), HashMap::new()));
             entry.0 += ms;
             *entry.1.entry(p.cat).or_insert(0) += ms;
+            let app_entry = entry
+                .2
+                .entry(p.app.clone())
+                .or_insert_with(|| (0, HashMap::new()));
+            app_entry.0 += ms;
+            *app_entry.1.entry(p.cat).or_insert(0) += ms;
         }
         add_hours(&mut hours, p.start, p.end);
     }
@@ -1131,8 +1145,13 @@ mod tests {
         assert_eq!(report.today.titles.len(), 2);
         assert_eq!(report.today.titles[0].title, "main.rs");
         assert_eq!(report.today.titles[0].seconds, 2700.0);
+        assert_eq!(report.today.titles[0].by_app.len(), 1);
+        assert_eq!(report.today.titles[0].by_app[0].app, "code");
+        assert_eq!(report.today.titles[0].by_app[0].seconds, 2700.0);
         assert_eq!(report.today.titles[1].title, "GitHub");
         assert_eq!(report.today.titles[1].category, "dev");
+        assert_eq!(report.today.titles[1].by_app[0].app, "firefox");
+        assert_eq!(report.today.titles[1].by_app[0].seconds, 1200.0);
         assert_eq!(report.today.switches, 1);
         assert_eq!(report.today.longest_session_seconds, 1800.0);
         assert_eq!(report.today.longest_session_app, "code");
@@ -1346,6 +1365,8 @@ mod tests {
         assert_eq!(sel.titles[0].title, "main.rs");
         assert_eq!(sel.titles[0].seconds, 2700.0);
         assert_eq!(sel.titles[0].by_category[0].seconds, 2700.0);
+        assert_eq!(sel.titles[0].by_app[0].app, "code");
+        assert_eq!(sel.titles[0].by_app[0].seconds, 2700.0);
         assert_eq!(sel.segments.len(), 2);
         let seg_seconds: f64 = sel
             .segments

@@ -100,6 +100,9 @@ BarWidget {
         ? root.report.today : null
     // Set by clicking a sunburst arc; filters the ranked list only.
     property string categoryFilter: ""
+    // Set by clicking an app row; switches the right column to Top titles.
+    property string appFilter: ""
+    property string appFilterColor: ""
     // Active source: "focus" is the base window/AFK timeline; any other id
     // comes from report.sources (independent watcher or metric source).
     property string activeSourceId: "focus"
@@ -132,6 +135,8 @@ BarWidget {
         if (root.activeSourceId !== "focus" && !root.currentSource) {
             root.activeSourceId = "focus"
             root.categoryFilter = ""
+            root.appFilter = ""
+            root.appFilterColor = ""
         }
     }
     readonly property var categories: root.currentSource
@@ -185,10 +190,15 @@ BarWidget {
         && root.stats.productivity_score !== undefined
         && root.stats.productivity_score !== null
         ? Number(root.stats.productivity_score) || 0 : 0
-    readonly property var topApps: Format.topApps(root.filteredApps, 6)
+    readonly property int rankedLimit: 20
+    readonly property var topApps: Format.topApps(root.filteredApps,
+        root.rankedLimit)
     readonly property real maxApp: root.filteredApps.length > 0
         ? Number(root.filteredApps[0].seconds || 0) : 0
-    readonly property real otherSeconds: Format.restAppsSeconds(root.filteredApps, 6)
+    readonly property real otherSeconds: Format.restAppsSeconds(
+        root.filteredApps, root.rankedLimit)
+    readonly property int otherCount: Math.max(0,
+        root.filteredApps.length - (root.topApps ? root.topApps.length : 0))
     readonly property var appList: {
         var out = []
         var top = root.topApps || []
@@ -196,7 +206,7 @@ BarWidget {
             out.push(top[i])
         if (root.otherSeconds > 0)
             out.push({
-                app: strings.t("panel.other"),
+                app: strings.t("panel.other") + " (" + root.otherCount + ")",
                 seconds: root.otherSeconds,
                 color: "",
                 isOther: true
@@ -264,15 +274,29 @@ BarWidget {
             var display = rawLabel.trim().length > 0
                 ? rawLabel : strings.t("panel.untitled")
             var secs = Number(item.seconds) || 0
+            var appEntry = null
+            if (root.appFilter) {
+                var appBreakdown = item.by_app || []
+                for (var a = 0; a < appBreakdown.length; ++a) {
+                    if (String(appBreakdown[a].app || "") === root.appFilter) {
+                        appEntry = appBreakdown[a]
+                        break
+                    }
+                }
+                if (!appEntry)
+                    continue
+                secs = Number(appEntry.seconds) || 0
+            }
             if (cat) {
                 secs = 0
-                var by = item.by_category
+                var by = appEntry ? appEntry.by_category : item.by_category
                 if (by && by.length) {
                     for (var j = 0; j < by.length; ++j) {
                         if (Sunburst.matchesFilter(by[j].id, cat))
                             secs += Number(by[j].seconds) || 0
                     }
-                } else if (Sunburst.matchesFilter(item.category, cat)) {
+                } else if (!root.appFilter
+                        && Sunburst.matchesFilter(item.category, cat)) {
                     secs = Number(item.seconds) || 0
                 }
             }
@@ -391,6 +415,8 @@ BarWidget {
         root.sourceView = ""
         root.sourceTopField = ""
         root.categoryFilter = ""
+        root.appFilter = ""
+        root.appFilterColor = ""
         root.refreshInsights()
     }
 
@@ -453,10 +479,48 @@ BarWidget {
         var next = String(value || "")
         if (!next)
             return
+        root.appFilter = ""
+        root.appFilterColor = ""
         if (root.currentSource)
             root.sourceTopField = next
         else
             root.baseTopField = next
+    }
+
+    function hasTopOption(key) {
+        var opts = root.topOptions || []
+        for (var i = 0; i < opts.length; ++i)
+            if (String(opts[i].value) === key)
+                return true
+        return false
+    }
+
+    readonly property bool rowClickable: root.topField === "app"
+        && root.currentSource === null && root.hasTopOption("title")
+
+    function filterTitlesByApp(app, color) {
+        var name = String(app || "")
+        if (!name || !root.rowClickable)
+            return
+        root.appFilter = name
+        root.appFilterColor = root.colorFor(color, Commons.Color.accent)
+        if (root.currentSource)
+            root.sourceTopField = "title"
+        else
+            root.baseTopField = "title"
+    }
+
+    function clearAppFilter() {
+        if (!root.appFilter)
+            return
+        root.appFilter = ""
+        root.appFilterColor = ""
+        if (root.topField === "title") {
+            if (root.currentSource)
+                root.sourceTopField = "app"
+            else
+                root.baseTopField = "app"
+        }
     }
 
     function fieldLabel(key, fallback) {
@@ -551,14 +615,37 @@ BarWidget {
                     ? b.value : b.seconds) || 0
             })
         }
+        var byApp = []
+        var rawByApp = src.by_app || []
+        for (var a = 0; a < rawByApp.length; ++a) {
+            var entry = rawByApp[a] || {}
+            var entryBy = []
+            var rawEntryBy = entry.by_category || []
+            for (var b = 0; b < rawEntryBy.length; ++b) {
+                var eb = rawEntryBy[b] || {}
+                entryBy.push({
+                    id: String(eb.id || ""),
+                    seconds: Number(eb.value !== undefined
+                        ? eb.value : eb.seconds) || 0
+                })
+            }
+            byApp.push({
+                app: String(entry.app || ""),
+                seconds: Number(entry.value !== undefined
+                    ? entry.value : entry.seconds) || 0,
+                by_category: entryBy
+            })
+        }
         return {
             app: String(src.app || src.title || src.label || ""),
+            title: String(src.title || ""),
             seconds: Number(src.value !== undefined
                 ? src.value : src.seconds) || 0,
             category: String(src.category || ""),
             label: String(src.label || ""),
             color: String(src.color || ""),
-            by_category: by
+            by_category: by,
+            by_app: byApp
         }
     }
 
@@ -1677,6 +1764,12 @@ BarWidget {
                         width: parent.width
                         height: Math.max(viewDropdown.height,
                             topDropdown.height, Style.space(24))
+                        TextMetrics {
+                            id: appTagMetrics
+                            font.family: Style.font.family
+                            font.pixelSize: Style.font.caption
+                            text: Format.safeText(root.appFilter, 18)
+                        }
 
                         Dropdown {
                             id: viewDropdown
@@ -1696,26 +1789,93 @@ BarWidget {
                             fontFamily: Style.font.family
                             onChanged: function(value) {
                                 root.setViewMode(value)
+                                viewDropdown.value = Qt.binding(function() {
+                                    return root.viewMode
+                                })
                             }
                         }
-                        Dropdown {
-                            id: topDropdown
-                            visible: root.topOptions.length > 0
+                        Item {
                             x: vizRow.width - vizRow.columnWidth
                             anchors.verticalCenter: parent.verticalCenter
-                            width: Math.min(vizRow.columnWidth,
-                                Style.space(160))
+                            width: vizRow.columnWidth
                             height: Style.space(24)
-                            rowHeight: Style.space(24)
-                            showLabel: false
-                            label: ""
-                            value: root.topField
-                            options: root.topOptions
-                            foreground: root.textColor
-                            background: Commons.Color.popups.background
-                            fontFamily: Style.font.family
-                            onChanged: function(value) {
-                                root.setTopField(value)
+                            readonly property real tagMaxWidth: Math.max(
+                                Style.space(40), width - topDropdown.width
+                                    - Style.space(4))
+
+                            Dropdown {
+                                id: topDropdown
+                                visible: root.topOptions.length > 0
+                                anchors.left: parent.left
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.min(parent.width,
+                                    Style.space(80))
+                                height: Style.space(24)
+                                rowHeight: Style.space(24)
+                                showLabel: false
+                                label: ""
+                                value: root.topField
+                                options: root.topOptions
+                                foreground: root.textColor
+                                background: Commons.Color.popups.background
+                                fontFamily: Style.font.family
+                                onChanged: function(value) {
+                                    root.setTopField(value)
+                                    // Dropdown assigns its own value on
+                                    // select; restore the binding.
+                                    topDropdown.value = Qt.binding(function() {
+                                        return root.topField
+                                    })
+                                }
+                            }
+
+                            Rectangle {
+                                id: appFilterTag
+                                visible: root.appFilter.length > 0
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: Style.space(24)
+                                width: Math.min(parent.tagMaxWidth,
+                                    appTagMetrics.advanceWidth
+                                        + Style.space(24))
+                                radius: Style.space(4)
+                                color: Util.alpha(
+                                    root.appFilterColor, 0.20)
+                                border.width: 1
+                                border.color: Util.alpha(
+                                    root.appFilterColor, 0.55)
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: Style.space(6)
+                                    anchors.rightMargin: Style.space(4)
+                                    spacing: Style.space(2)
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        textFormat: Text.PlainText
+                                        text: Format.safeText(
+                                            root.appFilter, 18)
+                                        color: root.textColor
+                                        font.family: Style.font.family
+                                        font.pixelSize: Style.font.caption
+                                        elide: Text.ElideRight
+                                    }
+                                    Text {
+                                        textFormat: Text.PlainText
+                                        text: "×"
+                                        color: root.textColor
+                                        font.family: Style.font.family
+                                        font.pixelSize: Style.font.caption
+                                        font.bold: true
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            anchors.margins: -Style.space(4)
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: root.clearAppFilter()
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -2094,13 +2254,18 @@ BarWidget {
                         }
 
                         delegate: Item {
+                            id: appRow
                             width: appsList.width - Style.space(6)
                             height: Style.space(26)
+                            readonly property bool clickable: root.rowClickable
+                                && !modelData.isOther
 
                             Rectangle {
                                 anchors.fill: parent
                                 radius: Style.space(4)
-                                color: root.trackColor
+                                color: rowMouse.containsMouse && appRow.clickable
+                                    ? Util.alpha(Commons.Color.accent, 0.16)
+                                    : root.trackColor
                             }
                             Rectangle {
                                 anchors.left: parent.left
@@ -2154,8 +2319,25 @@ BarWidget {
                                 }
                             }
 
-                            HoverHandler {
-                                id: rowHover
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: Style.space(4)
+                                color: "transparent"
+                                border.width: rowMouse.containsMouse
+                                    && appRow.clickable ? 1 : 0
+                                border.color: Util.alpha(
+                                    Commons.Color.accent, 0.55)
+                            }
+                            MouseArea {
+                                id: rowMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                acceptedButtons: Qt.LeftButton
+                                cursorShape: appRow.clickable
+                                    ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                onClicked: if (appRow.clickable)
+                                    root.filterTitlesByApp(modelData.app,
+                                        modelData.color)
                             }
                             TextMetrics {
                                 id: rowTitleMetrics
@@ -2165,7 +2347,7 @@ BarWidget {
                             }
                             PanelToolTip {
                                 id: rowTooltip
-                                visible: rowHover.hovered
+                                visible: rowMouse.containsMouse
                                     && String(modelData.app || "").length > 0
                                 delay: 300
                                 width: Math.min(Style.space(320),
