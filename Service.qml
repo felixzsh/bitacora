@@ -15,6 +15,16 @@ Item {
     property bool panelOpen: false
 
     readonly property string home: Quickshell.env("HOME")
+    readonly property string pluginDir: {
+        var url = String(Qt.resolvedUrl("."))
+        if (url.indexOf("file://") === 0)
+            url = url.slice(7)
+        if (url.length > 1 && url.charAt(url.length - 1) === "/")
+            url = url.slice(0, -1)
+        if (url.charAt(0) !== "/")
+            return root.home + "/.config/omarchy/plugins/felixzsh.focustime"
+        return url
+    }
     readonly property string binPath: {
         var custom = Quickshell.env("FOCUSTIME_BIN")
         return custom && custom.length > 0
@@ -48,6 +58,20 @@ Item {
     property string stdoutText: ""
     property string stderrText: ""
     property double lastUpdated: 0
+
+    // Lazy self-install: on load the service checks that the watcher binary
+    // matches the plugin version (and skips the check in mock/custom mode),
+    // and otherwise runs install.sh with a bounded number of retries.
+    property string setupState: "checking"
+    property string setupError: ""
+    property int setupAttempts: 0
+    readonly property int maxSetupAttempts: 3
+    readonly property bool setupRunning: setupState === "checking"
+        || setupState === "installing"
+    property string probeStdout: ""
+    property string probeStderr: ""
+    property string installStdout: ""
+    property string installStderr: ""
 
     readonly property bool ready: report !== null
     readonly property bool available: !!report && report.available === true
@@ -134,7 +158,61 @@ Item {
         root.refresh()
     }
 
+    function checkSetup() {
+        if (probe.running || installProc.running)
+            return
+        root.setupState = "checking"
+        root.setupError = ""
+        root.probeStdout = ""
+        root.probeStderr = ""
+        var script = [
+            'plugin="$1"; bin="$2"; marker="$3"',
+            'if [ -f "$marker" ]; then echo mock; exit 0; fi',
+            'if [ -n "${FOCUSTIME_BIN:-}" ]; then echo custom; exit 0; fi',
+            'ver=$(sed -n \'s/.*"version"[[:space:]]*:[[:space:]]*'
+            + '"\\([^"]*\\)".*/\\1/p\' "$plugin/manifest.json" | head -n1)',
+            'if [ -z "$ver" ]; then echo "cannot read plugin version"; exit 2; fi',
+            'out=$("$bin" version 2>/dev/null || true)',
+            'if [ "$out" = "focustime $ver" ]; then echo ready; exit 0; fi',
+            'echo "need-install"; exit 1'
+        ].join('; ')
+        probe.command = ["/bin/bash", "-c", script, "focustime-setup",
+            root.pluginDir, root.binPath, root.mockPath]
+        probe.running = true
+    }
+
+    function startInstall() {
+        if (installProc.running || probe.running)
+            return
+        if (root.setupAttempts >= root.maxSetupAttempts) {
+            root.setupState = "failed"
+            if (!root.setupError)
+                root.setupError = "setup attempts exhausted"
+            return
+        }
+        root.setupAttempts += 1
+        root.setupState = "installing"
+        root.installStdout = ""
+        root.installStderr = ""
+        installProc.command = ["/bin/bash", root.pluginDir + "/install.sh"]
+        installProc.running = true
+    }
+
+    function retrySetup() {
+        if (probe.running || installProc.running)
+            return
+        retryTimer.stop()
+        root.setupAttempts = 0
+        root.setupError = ""
+        root.checkSetup()
+    }
+
     function refresh() {
+        if (root.setupState !== "ready") {
+            if (root.setupRunning)
+                root.pendingRefresh = true
+            return
+        }
         if (proc.running) {
             root.pendingRefresh = true
             return
@@ -171,14 +249,82 @@ Item {
     }
 
     onPanelOpenChanged: if (panelOpen) refresh()
+    Component.onCompleted: root.checkSetup()
 
     Timer {
         id: refreshTimer
         interval: root.panelOpen ? 15000 : 60000
         repeat: true
         running: true
-        triggeredOnStart: true
         onTriggered: root.refresh()
+    }
+
+    Timer {
+        id: retryTimer
+        interval: 20000
+        repeat: false
+        onTriggered: root.startInstall()
+    }
+
+    Process {
+        id: probe
+        running: false
+        command: []
+        stdout: StdioCollector {
+            waitForEnd: true
+            onStreamFinished: root.probeStdout = String(text || "")
+        }
+        stderr: StdioCollector {
+            waitForEnd: true
+            onStreamFinished: root.probeStderr = String(text || "")
+        }
+        onExited: function (exitCode) {
+            if (exitCode === 0) {
+                root.setupState = "ready"
+                root.setupError = ""
+                root.pendingRefresh = false
+                root.refresh()
+                return
+            }
+            if (exitCode === 2) {
+                root.setupState = "failed"
+                root.setupError = root.probeStdout.trim()
+                    || "could not read plugin manifest"
+                return
+            }
+            root.startInstall()
+        }
+    }
+
+    Process {
+        id: installProc
+        running: false
+        command: []
+        stdout: StdioCollector {
+            waitForEnd: true
+            onStreamFinished: root.installStdout = String(text || "")
+        }
+        stderr: StdioCollector {
+            waitForEnd: true
+            onStreamFinished: root.installStderr = String(text || "")
+        }
+        onExited: function (exitCode) {
+            if (exitCode === 0) {
+                root.setupState = "ready"
+                root.setupError = ""
+                root.pendingRefresh = false
+                root.refresh()
+                return
+            }
+            var lines = root.installStderr.trim().split("\n")
+            root.setupError = lines[lines.length - 1]
+                || ("install.sh exited with " + exitCode)
+            if (root.setupAttempts < root.maxSetupAttempts) {
+                retryTimer.restart()
+            } else {
+                root.setupState = "failed"
+            }
+        }
     }
 
     Process {

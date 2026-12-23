@@ -36,15 +36,26 @@ Focustime uses it instead of starting its own. Point to a specific binary with
 ## Install
 
 ```bash
-omarchy plugin add https://github.com/felixzsh/focustime.git --enable \
-  && ~/.config/omarchy/plugins/felixzsh.focustime/install.sh
+omarchy plugin add https://github.com/felixzsh/focustime.git --enable
 ```
 
-`install.sh` downloads and installs the prebuilt watcher and the bundled
-ActivityWatch server, creates `~/.config/focustime/config.toml` if missing, and
-enables the systemd user units for both. Each download is verified against the
-release `SHA256SUMS`, and re-running is idempotent (it skips binaries already at
-the plugin version).
+That is the only command. When the plugin loads, its service checks that the
+watcher binary matches the plugin version and, if it is missing or outdated,
+runs its bundled `install.sh` automatically. The bar shows **Setting up
+Focustime** until it finishes; no terminal, `sudo` or Rust toolchain is needed.
+
+The installer downloads the prebuilt watcher and the bundled ActivityWatch
+server, creates `~/.config/focustime/config.toml` if missing, and enables the
+systemd user units for both. Each download is verified against the release
+`SHA256SUMS`, and re-running is idempotent (it skips binaries already at the
+plugin version). If automatic setup fails after a few retries, the panel shows
+the error with a **Retry** button.
+
+To run the installer by hand (for example after a failed setup):
+
+```bash
+~/.config/omarchy/plugins/felixzsh.focustime/install.sh
+```
 
 If a release has no binary for your architecture, or you prefer to compile it,
 set `FOCUSTIME_FROM_SOURCE=1` to build the watcher with `cargo`.
@@ -116,12 +127,11 @@ Categories live in ActivityWatch's settings, not in Focustime's config.
 ## Update
 
 ```bash
-omarchy plugin update felixzsh.focustime \
-  && ~/.config/omarchy/plugins/felixzsh.focustime/install.sh
+omarchy plugin update felixzsh.focustime
 ```
 
-`install.sh` only downloads the new watcher when its version differs from
-`manifest.json`.
+The plugin service detects the new `manifest.json` version and reinstalls the
+matching binaries automatically.
 
 ## Uninstall
 

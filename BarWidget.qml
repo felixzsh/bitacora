@@ -291,10 +291,21 @@ BarWidget {
         return out
     }
     readonly property bool dataVisible: !!root.report && root.report.available === true
+    readonly property bool setupRunning: !!root.service && root.service.setupRunning
+    readonly property bool setupFailed: !!root.service
+        && root.service.setupState === "failed"
+    readonly property string setupErrorText: {
+        if (!root.service)
+            return ""
+        var e = String(root.service.setupError || "")
+        var s = String(root.service.error || "")
+        return e.length > 0 ? e : s
+    }
     readonly property bool setupVisible: !root.report
-        && (!root.service || !!root.service.error)
+        && (root.setupRunning || !root.service || root.setupFailed
+            || !!root.service.error)
     readonly property bool loadingVisible: !!root.service && !root.report
-        && !root.service.error
+        && !root.service.error && !root.setupRunning && !root.setupFailed
     readonly property bool noDataVisible: !!root.report
         && root.report.available !== true
 
@@ -1062,14 +1073,18 @@ BarWidget {
 
     readonly property string label: {
         if (!root.report)
-            return root.service && root.service.loading ? "…" : "—"
+            return root.service
+                && (root.service.loading || root.setupRunning) ? "…" : "—"
         return root.fmtDuration(root.todayTotal)
     }
 
     readonly property string tooltipText: {
         if (!root.service && !root.report)
             return strings.t("tooltip.unavailable")
-        if (root.service && root.service.error && !root.report)
+        if (root.setupRunning)
+            return strings.t("tooltip.setup")
+        if (root.service && (root.service.error || root.setupFailed)
+                && !root.report)
             return strings.t("tooltip.error")
         var total = root.fmtDuration(root.todayTotal)
         var c = root.report && root.report.current ? root.report.current : null
@@ -1269,7 +1284,8 @@ BarWidget {
                 Text {
                     width: parent.width
                     textFormat: Text.PlainText
-                    text: strings.t("panel.setupTitle")
+                    text: strings.t(root.setupRunning
+                        ? "panel.setupProgressTitle" : "panel.setupTitle")
                     color: root.textColor
                     font.family: Style.font.family
                     font.pixelSize: Style.font.subtitle
@@ -1278,13 +1294,18 @@ BarWidget {
                 Text {
                     width: parent.width
                     textFormat: Text.PlainText
-                    text: strings.t("panel.setupHint")
+                    text: root.setupRunning
+                        ? strings.t("panel.setupProgressHint")
+                        : (root.setupFailed
+                            ? strings.t("panel.setupFailedHint")
+                            : strings.t("panel.setupHint"))
                     color: root.dimText
                     font.family: Style.font.family
                     font.pixelSize: Style.font.bodySmall
                     wrapMode: Text.Wrap
                 }
                 Rectangle {
+                    visible: !root.setupRunning
                     width: parent.width
                     height: setupCmd.implicitHeight + Style.space(12)
                     radius: Style.space(5)
@@ -1305,16 +1326,23 @@ BarWidget {
                     }
                 }
                 Text {
-                    visible: !!root.service && !!root.service.error
+                    visible: root.setupErrorText.length > 0
                     width: parent.width
                     textFormat: Text.PlainText
-                    text: root.service
-                        ? Format.safeText(root.service.error, 260)
-                        : ""
+                    text: Format.safeText(root.setupErrorText, 260)
                     color: Commons.Color.urgent
                     font.family: Style.font.family
                     font.pixelSize: Style.font.caption
                     wrapMode: Text.Wrap
+                }
+                Row {
+                    visible: root.setupFailed
+                    spacing: Style.space(8)
+                    SegmentButton {
+                        label: strings.t("panel.setupRetry")
+                        selected: true
+                        onActivated: if (root.service) root.service.retrySetup()
+                    }
                 }
             }
 
