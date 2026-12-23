@@ -67,13 +67,14 @@ heartbeat_seconds = 20
 idle_seconds = 180
 ```
 
-Categories are managed in ActivityWatch: edit them in the ActivityWatch Web UI
-or through its REST API (`GET /api/0/settings`, `POST /api/0/settings/<key>`).
-Focustime reads the active category set, where
-children match windows with a regex rule on `app` and/or `title`, inherit color
-and productivity score from their parent, and `data.ignore: true` drops matching
-time from Focustime's totals. `Uncategorized` is the fallback for unmatched
-windows.
+Categories can be defined in ActivityWatch (Web UI or `/api/0/settings`) or
+locally in `config.toml` under a `[categories]` table using the same shape as
+ActivityWatch settings (`category_sets` + `active_set_ids`, or legacy
+`classes`). When `[categories]` is present in the file it overrides the server
+settings. Children match windows with a regex rule on `app` and/or `title`,
+inherit color and productivity score from their parent, and `data.ignore = true`
+drops matching time from Focustime's totals. `Uncategorized` is the fallback
+for unmatched windows; `config/config.toml` ships a commented example.
 
 ## Data
 

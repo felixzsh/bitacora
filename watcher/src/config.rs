@@ -26,13 +26,19 @@ impl Default for General {
 struct RawConfig {
     #[serde(default)]
     general: General,
+    /// Optional `[categories]` table mirroring ActivityWatch's settings shape
+    /// (`category_sets` + `active_set_ids`, or legacy `classes`).
+    #[serde(default)]
+    categories: Option<toml::Value>,
 }
 
 #[derive(Debug, Clone)]
 pub struct Config {
     pub general: General,
-    /// Filled from ActivityWatch settings by `focustime report`.
+    /// Locally defined categories from `[categories]`; otherwise filled from
+    /// ActivityWatch settings by `focustime report`.
     pub categories: Categories,
+    pub categories_configured: bool,
     pub loaded_from: Option<PathBuf>,
 }
 
@@ -41,6 +47,7 @@ impl Default for Config {
         Self {
             general: General::default(),
             categories: Categories::empty(),
+            categories_configured: false,
             loaded_from: None,
         }
     }
@@ -73,6 +80,20 @@ fn parse_raw(text: &str, path: &Path) -> Result<RawConfig, String> {
     }
 }
 
+fn categories_from_toml(
+    value: Option<toml::Value>,
+    path: &Path,
+) -> Result<(Categories, bool), String> {
+    let Some(value) = value else {
+        return Ok((Categories::empty(), false));
+    };
+    let json = serde_json::to_value(&value)
+        .map_err(|e| format!("invalid [categories] in {}: {e}", path.display()))?;
+    let categories = Categories::from_settings(&json)
+        .map_err(|e| format!("invalid [categories] in {}: {e}", path.display()))?;
+    Ok((categories, true))
+}
+
 fn normalize_general(mut general: General) -> General {
     if general.server.trim().is_empty() {
         general.server = "http://127.0.0.1:5600".into();
@@ -99,9 +120,12 @@ impl Config {
         };
         let loaded_from = text.as_ref().map(|_| path.to_path_buf());
         let raw = parse_raw(text.as_deref().unwrap_or(""), path)?;
+        let (categories, categories_configured) =
+            categories_from_toml(raw.categories, path)?;
         Ok(Config {
             general: normalize_general(raw.general),
-            categories: Categories::empty(),
+            categories,
+            categories_configured,
             loaded_from,
         })
     }
@@ -109,9 +133,12 @@ impl Config {
     #[cfg(test)]
     fn from_toml(text: &str, path: &Path) -> Result<Self, String> {
         let raw = parse_raw(text, path)?;
+        let (categories, categories_configured) =
+            categories_from_toml(raw.categories, path)?;
         Ok(Config {
             general: normalize_general(raw.general),
-            categories: Categories::empty(),
+            categories,
+            categories_configured,
             loaded_from: None,
         })
     }
@@ -145,5 +172,77 @@ mod tests {
         assert_eq!(c.general.poll_seconds, 1.0);
         assert_eq!(c.general.server, "http://127.0.0.1:5600");
         assert!(c.loaded_from.is_none());
+        assert!(!c.categories_configured);
+    }
+
+    #[test]
+    fn categories_from_config_parse_like_activitywatch_settings() {
+        let c = Config::from_toml(
+            r##"
+[categories]
+active_set_ids = ["main"]
+
+[[categories.category_sets]]
+id = "main"
+
+[[categories.category_sets.categories]]
+name = ["Dev"]
+[categories.category_sets.categories.rule]
+type = "none"
+[categories.category_sets.categories.data]
+color = "#7aa2f7"
+score = 8
+
+[[categories.category_sets.categories]]
+name = ["Dev", "Code"]
+[categories.category_sets.categories.rule]
+type = "regex"
+regex = "^code$"
+select_keys = ["app"]
+
+[[categories.category_sets.categories]]
+name = ["Uncategorized"]
+[categories.category_sets.categories.rule]
+type = "none"
+"##,
+            Path::new("test.toml"),
+        )
+        .unwrap();
+        assert!(c.categories_configured);
+        let idx = c.categories.classify("code", "main.rs");
+        let (id, _, color, _) = c.categories.info(idx);
+        assert_eq!(id, "Dev>Code");
+        assert_eq!(color, "#7aa2f7");
+        assert_eq!(c.categories.score(idx), 8.0);
+        let idx = c.categories.classify("other", "x");
+        assert_eq!(c.categories.info(idx).0, "Uncategorized");
+    }
+
+    #[test]
+    fn legacy_classes_in_config_are_supported() {
+        let c = Config::from_toml(
+            r##"
+[[categories.classes]]
+name = ["Web"]
+[categories.classes.rule]
+type = "regex"
+regex = "firefox"
+[categories.classes.data]
+color = "#7dcfff"
+"##,
+            Path::new("test.toml"),
+        )
+        .unwrap();
+        assert!(c.categories_configured);
+        let idx = c.categories.classify("firefox", "News");
+        assert_eq!(c.categories.info(idx).0, "Web");
+    }
+
+    #[test]
+    fn empty_categories_table_uses_embedded_defaults() {
+        let c = Config::from_toml("[categories]\n", Path::new("test.toml")).unwrap();
+        assert!(c.categories_configured);
+        let idx = c.categories.classify("spotify", "");
+        assert_eq!(c.categories.info(idx).0, "Media>Music");
     }
 }

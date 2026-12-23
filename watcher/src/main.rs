@@ -64,9 +64,10 @@ fn help() -> &'static str {
        --select-start-ms MS, --select-end-ms MS\n\
                        Optional selected bar interval (unix milliseconds)\n\
      \n\
-     Categories are managed by ActivityWatch, not Focustime. Focustime reads them\n\
-     from GET /api/0/settings; edit them in the ActivityWatch Web UI or through\n\
-     the ActivityWatch REST API (POST /api/0/settings/<key>).\n"
+     Categories can be defined locally in config.toml under [categories] using the\n\
+     same shape as ActivityWatch settings (category_sets + active_set_ids, or\n\
+     legacy classes). When [categories] is present it overrides the server\n\
+     settings; otherwise Focustime reads GET /api/0/settings.\n"
 }
 
 fn parse_args(args: &[String]) -> Result<Opts, String> {
@@ -409,8 +410,10 @@ fn run_report(opts: &Opts) -> Result<(), String> {
     let mut cfg = load_config(opts)?;
     let server = server_for(&cfg, opts);
     let aw = AwClient::new(&server);
-    let settings = aw.get_settings().map_err(|e| format!("categories: {e}"))?;
-    cfg.categories = categories::Categories::from_settings(&settings)?;
+    if !cfg.categories_configured {
+        let settings = aw.get_settings().map_err(|e| format!("categories: {e}"))?;
+        cfg.categories = categories::Categories::from_settings(&settings)?;
+    }
     let host = hostname();
     let now = Utc::now();
     let start = report::range_start(now);
