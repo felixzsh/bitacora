@@ -194,7 +194,14 @@ BarWidget {
         && !root.iconOnly && !root.vertical
     readonly property bool planBarAlternates: root.showPlanBar
         && root.planBarItems.length > 1
-    readonly property real planBarMaxWidth: Style.space(380)
+    readonly property real planBarMaxWidth: {
+        var barWidth = root.bar && root.bar.width
+            ? Number(root.bar.width) : 0
+        var cap = barWidth > 0
+            ? Math.min(Style.space(620), barWidth * 0.45)
+            : Style.space(560)
+        return Math.max(Style.space(420), cap)
+    }
     readonly property real planBarWidth: {
         if (!root.showPlanBar)
             return -1
@@ -203,7 +210,7 @@ BarWidget {
             planTotalMetrics.advanceWidth)
         var natural = Style.spaceReal(8.5) * 2
             + planGlyphMetrics.advanceWidth + Style.space(6)
-            + textWidth + 2
+            + textWidth + 4
         return Math.min(root.planBarMaxWidth,
             Math.max(Style.space(48), natural))
     }
@@ -1613,6 +1620,13 @@ BarWidget {
         font.pixelSize: Style.font.body
         text: root.showPlanBar ? root.planBarTotalText : ""
     }
+    TextMetrics {
+        id: planCurrentMetrics
+        font.family: root.bar && root.bar.fontFamily
+            ? root.bar.fontFamily : Style.font.family
+        font.pixelSize: Style.font.body
+        text: root.showPlanBar ? root.planBarText : ""
+    }
 
     Timer {
         id: planBarClockTimer
@@ -1674,9 +1688,21 @@ BarWidget {
             anchors.leftMargin: button.scaledHorizontalMargin
             anchors.rightMargin: button.scaledHorizontalMargin
 
+            readonly property real glyphWidth: planBarGlyph.implicitWidth
+            readonly property real gap: Style.space(6)
+            readonly property real availableText: Math.max(1,
+                width - glyphWidth - gap)
+            readonly property real currentTextWidth: Math.min(
+                availableText,
+                Math.max(1, planCurrentMetrics.advanceWidth + 2))
+            readonly property real groupWidth: glyphWidth + gap
+                + currentTextWidth
+            readonly property real groupX: Math.max(0,
+                (width - groupWidth) / 2)
+
             Text {
                 id: planBarGlyph
-                anchors.left: parent.left
+                x: planBar.groupX
                 anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: root.glyph
@@ -1688,9 +1714,8 @@ BarWidget {
 
             Item {
                 id: planBarClip
-                anchors.left: planBarGlyph.right
-                anchors.leftMargin: Style.space(6)
-                anchors.right: parent.right
+                x: planBar.groupX + planBar.glyphWidth + planBar.gap
+                width: planBar.currentTextWidth
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
                 clip: true
@@ -1700,6 +1725,7 @@ BarWidget {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
+                    horizontalAlignment: Text.AlignHCenter
                     textFormat: Text.PlainText
                     text: root.planBarText
                     color: root.planBarUrgent
