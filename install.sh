@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# Installs Focustime: prebuilt watcher and ActivityWatch server, config and
-# systemd user units. Idempotent; safe to re-run after `omarchy plugin update`.
+# Installs Focustime: prebuilt watcher binary, config and the systemd user unit.
+# Idempotent; safe to re-run after `omarchy plugin update`.
 # Set FOCUSTIME_FROM_SOURCE=1 to build the watcher with cargo instead of
-# downloading it from the release. Set AW_SERVER_BIN=/path/to/binary to force
-# a specific ActivityWatch server.
+# downloading it from the release.
 set -euo pipefail
 
 PLUGIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -12,11 +11,11 @@ BIN="$BIN_DIR/focustime"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/focustime"
 CONFIG_FILE="$CONFIG_DIR/config.toml"
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
-SERVER_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/focustime/bin"
-SERVER_UNIT="focustime-server.service"
+DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/focustime"
+DB_FILE="$DATA_DIR/focustime.db"
 WATCHER_UNIT="focustime-watcher.service"
+LEGACY_SERVER_UNIT="focustime-server.service"
 REPO="${FOCUSTIME_REPO:-felixzsh/focustime}"
-SERVER_URL="http://127.0.0.1:5600"
 
 say() { printf '\033[1m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[33mwarning:\033[0m %s\n' "$*" >&2; }
@@ -142,56 +141,6 @@ install_watcher() {
 
 install_watcher
 
-# --- ActivityWatch server (aw-server-rust) ----------------------------------
-server_answers() {
-  if command -v curl >/dev/null 2>&1; then
-    curl -sf --max-time 2 "$SERVER_URL/api/0/info" >/dev/null 2>&1
-  elif command -v wget >/dev/null 2>&1; then
-    wget -q -T 2 -O /dev/null "$SERVER_URL/api/0/info" >/dev/null 2>&1
-  else
-    return 1
-  fi
-}
-
-server_running=false
-if server_answers; then
-  server_running=true
-fi
-
-SERVER_BIN=""
-resolve_server() {
-  local candidate
-  if [[ -n "${AW_SERVER_BIN:-}" ]]; then
-    [[ -x "$AW_SERVER_BIN" ]] || die "AW_SERVER_BIN is not executable: $AW_SERVER_BIN"
-    SERVER_BIN="$AW_SERVER_BIN"
-    return
-  fi
-  for candidate in \
-      "$(command -v aw-server-rust || true)" \
-      "$(command -v aw-server || true)" \
-      "$BIN_DIR/aw-server" \
-      "$BIN_DIR/aw-server-rust" \
-      "$SERVER_DIR/aw-server-rust"; do
-    if [[ -n "$candidate" && -x "$candidate" ]]; then
-      SERVER_BIN="$candidate"
-      return
-    fi
-  done
-  # A server already answering on :5600 does not need a binary from us.
-  [[ "$server_running" == true ]] && return
-  if [[ -n "$ARCH" ]]; then
-    say "Downloading aw-server-rust ($ARCH)"
-    if download_asset "aw-server-rust-linux-$ARCH" "$SERVER_DIR/aw-server-rust"; then
-      SERVER_BIN="$SERVER_DIR/aw-server-rust"
-      return
-    fi
-    warn "could not download aw-server-rust-linux-$ARCH from release v$VERSION"
-  fi
-  die "could not download the bundled aw-server-rust and no ActivityWatch server was found; check your network, or install ActivityWatch from https://activitywatch.net/downloads/ or set AW_SERVER_BIN=/path/to/binary"
-}
-
-resolve_server
-
 # --- Config -----------------------------------------------------------------
 mkdir -p "$CONFIG_DIR"
 if [[ ! -f "$CONFIG_FILE" ]]; then
@@ -204,41 +153,23 @@ fi
 # --- systemd user units -----------------------------------------------------
 mkdir -p "$UNIT_DIR"
 
-if "$server_running"; then
-  say "An ActivityWatch server already answers on :5600; leaving it alone"
-  # Keep the unit if it is the one running the server; otherwise remove ours.
-  if ! systemctl --user is-active --quiet "$SERVER_UNIT" 2>/dev/null; then
-    rm -f "$UNIT_DIR/$SERVER_UNIT"
-  fi
-  wants_line=""
-  after_server=""
-else
-  say "Writing $SERVER_UNIT"
-  cat > "$UNIT_DIR/$SERVER_UNIT" <<EOF
-[Unit]
-Description=ActivityWatch server for Focustime
-After=network.target
-
-[Service]
-Type=simple
-ExecStart="$SERVER_BIN"
-Restart=on-failure
-RestartSec=3
-
-[Install]
-WantedBy=default.target
-EOF
-  wants_line="Wants=$SERVER_UNIT"
-  after_server=" $SERVER_UNIT"
+# Focustime <= 0.1.0 used a bundled aw-server-rust with its own unit. Stop and
+# remove that leftover unit and downloaded server binary; the local database in
+# DATA_DIR is kept.
+if [[ -f "$UNIT_DIR/$LEGACY_SERVER_UNIT" ]] \
+    || systemctl --user is-active --quiet "$LEGACY_SERVER_UNIT" 2>/dev/null; then
+  say "Removing legacy $LEGACY_SERVER_UNIT"
+  systemctl --user disable --now "$LEGACY_SERVER_UNIT" >/dev/null 2>&1 || true
+  rm -f "$UNIT_DIR/$LEGACY_SERVER_UNIT"
 fi
+rm -rf "$DATA_DIR/bin"
 
 say "Writing $WATCHER_UNIT"
 cat > "$UNIT_DIR/$WATCHER_UNIT" <<EOF
 [Unit]
 Description=Focustime watcher (Hyprland windows + idle)
-After=graphical-session.target omarchy-hyprland.service${after_server}
+After=graphical-session.target omarchy-hyprland.service
 PartOf=graphical-session.target
-${wants_line}
 StartLimitIntervalSec=60
 StartLimitBurst=10
 
@@ -254,9 +185,6 @@ WantedBy=graphical-session.target
 EOF
 
 systemctl --user daemon-reload
-if ! "$server_running"; then
-  systemctl --user enable --now "$SERVER_UNIT"
-fi
 # Reenable so the unit leaves default.target and joins graphical-session.target.
 systemctl --user disable "$WATCHER_UNIT" >/dev/null 2>&1 || true
 systemctl --user enable --now "$WATCHER_UNIT"
@@ -265,8 +193,14 @@ systemctl --user restart "$WATCHER_UNIT"
 say "Installed"
 echo "  binary : $BIN"
 echo "  config : $CONFIG_FILE"
+echo "  data   : $DB_FILE"
 echo "  logs   : journalctl --user -u $WATCHER_UNIT -f"
 echo "  status : systemctl --user status $WATCHER_UNIT"
-if [[ -n "$SERVER_BIN" ]]; then
-  echo "  server : $SERVER_BIN"
+
+if [[ ! -s "$DB_FILE" ]]; then
+  AW_DATA="${XDG_DATA_HOME:-$HOME/.local/share}/activitywatch"
+  if [[ -f "$AW_DATA/aw-server-rust/sqlite.db" \
+      || -f "$AW_DATA/aw-server/peewee-sqlite.v2.db" ]]; then
+    echo "  migrate: $BIN migrate  (import existing ActivityWatch data)"
+  fi
 fi

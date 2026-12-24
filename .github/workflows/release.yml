@@ -1,24 +1,17 @@
 name: Release
 
-# Every published release of Focustime builds and attaches:
-#   - focustime-linux-{x86_64,aarch64}       (this repo's watcher)
-#   - aw-server-rust-linux-{x86_64,aarch64}  (built from the commit that the
-#     latest ActivityWatch release pins in its aw-server-rust submodule)
-#   - versions.json, SHA256SUMS, aw-server-rust-LICENSE
+# Every published release of Focustime builds and attaches the prebuilt watcher
+# binaries:
+#   - focustime-linux-{x86_64,aarch64}
+#   - versions.json, SHA256SUMS
 #
 # workflow_dispatch builds the same artifacts without uploading them to a
-# release (they stay as workflow artifacts), optionally for a given
-# ActivityWatch release tag.
+# release (they stay as workflow artifacts).
 
 on:
   release:
     types: [published]
   workflow_dispatch:
-    inputs:
-      aw_tag:
-        description: ActivityWatch release tag to build aw-server-rust from (empty = latest stable)
-        required: false
-        default: ""
 
 permissions:
   contents: write
@@ -35,8 +28,6 @@ jobs:
   resolve:
     runs-on: ubuntu-24.04
     outputs:
-      aw_tag: ${{ steps.aw.outputs.tag }}
-      aw_commit: ${{ steps.aw.outputs.commit }}
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
@@ -62,31 +53,6 @@ jobs:
             exit 1
           fi
 
-      - name: Resolve aw-server-rust commit from the ActivityWatch release
-        id: aw
-        env:
-          AW_TAG_INPUT: ${{ inputs.aw_tag }}
-        run: |
-          set -euo pipefail
-          tag="${AW_TAG_INPUT:-}"
-          if [ -z "$tag" ]; then
-            tag=$(gh api repos/ActivityWatch/activitywatch/releases/latest --jq .tag_name)
-          fi
-          meta=$(gh api "repos/ActivityWatch/activitywatch/contents/aw-server-rust?ref=$tag")
-          type=$(printf '%s' "$meta" | jq -r .type)
-          commit=$(printf '%s' "$meta" | jq -r .sha)
-          if [ "$type" != "submodule" ] || [ -z "$commit" ] || [ "$commit" = "null" ]; then
-            echo "::error::aw-server-rust is not a submodule at ActivityWatch $tag (type=$type)"
-            exit 1
-          fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "commit=$commit" >> "$GITHUB_OUTPUT"
-          {
-            echo "### Dependency resolution"
-            echo "- ActivityWatch release: \`$tag\`"
-            echo "- aw-server-rust commit: \`$commit\`"
-          } >> "$GITHUB_STEP_SUMMARY"
-
   watcher:
     needs: resolve
     runs-on: ${{ matrix.runner }}
@@ -102,7 +68,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install Wayland build dependencies
+      - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwayland-dev pkg-config
@@ -129,66 +95,8 @@ jobs:
           path: dist/focustime-linux-${{ matrix.arch }}
           if-no-files-found: error
 
-  server:
-    needs: resolve
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: x86_64
-            runner: ubuntu-24.04
-          - arch: aarch64
-            runner: ubuntu-24.04-arm
-    steps:
-      - name: Checkout aw-server-rust at the ActivityWatch release commit
-        uses: actions/checkout@v7
-        with:
-          repository: ActivityWatch/aw-server-rust
-          ref: ${{ needs.resolve.outputs.aw_commit }}
-          submodules: recursive
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: aw-webui/package-lock.json
-
-      # The web UI is embedded by aw-server's build script. It is optional at
-      # runtime, so a failing frontend build must not block the release.
-      - name: Build aw-webui (optional)
-        run: |
-          set -uo pipefail
-          if ! make -C aw-webui build; then
-            echo "::warning::aw-webui build failed; aw-server will be built without the web UI"
-            rm -rf aw-webui/dist
-          fi
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: aw-server-${{ needs.resolve.outputs.aw_commit }}
-
-      - name: Build aw-server
-        run: cargo build --release -p aw-server
-
-      - name: Stage release asset
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          install -Dm755 target/release/aw-server \
-            "dist/aw-server-rust-linux-${{ matrix.arch }}"
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: aw-server-rust-linux-${{ matrix.arch }}
-          path: dist/aw-server-rust-linux-${{ matrix.arch }}
-          if-no-files-found: error
-
   publish:
-    needs: [resolve, watcher, server]
+    needs: [resolve, watcher]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -199,33 +107,19 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Prepare checksums, versions and license
+      - name: Prepare checksums and versions
         env:
           VERSION: ${{ needs.resolve.outputs.version }}
-          AW_TAG: ${{ needs.resolve.outputs.aw_tag }}
-          AW_COMMIT: ${{ needs.resolve.outputs.aw_commit }}
         run: |
           set -euo pipefail
-          chmod +x dist/focustime-linux-* dist/aw-server-rust-linux-*
-          curl -fsSL -o dist/aw-server-rust-LICENSE \
-            "https://raw.githubusercontent.com/ActivityWatch/aw-server-rust/$AW_COMMIT/LICENSE"
-          jq -n \
-            --arg focustime "$VERSION" \
-            --arg aw_tag "$AW_TAG" \
-            --arg aw_commit "$AW_COMMIT" \
-            '{
-              focustime: $focustime,
-              aw_server_rust: {
-                activitywatch_tag: $aw_tag,
-                commit: $aw_commit
-              }
-            }' > dist/versions.json
-          (cd dist && sha256sum focustime-linux-* aw-server-rust-linux-* > SHA256SUMS)
+          chmod +x dist/focustime-linux-*
+          jq -n --arg focustime "$VERSION" \
+            '{focustime: $focustime}' > dist/versions.json
+          (cd dist && sha256sum focustime-linux-* > SHA256SUMS)
           ls -l dist
           {
             echo "### Release assets"
             echo "- Focustime \`v$VERSION\`"
-            echo "- aw-server-rust from ActivityWatch \`$AW_TAG\` (\`$AW_COMMIT\`)"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload assets to the GitHub release

@@ -5,13 +5,14 @@ mod http;
 mod hyprland;
 mod idle;
 mod mask;
+mod migrate;
 mod report;
+mod storage;
 
-use aw::{AwBucket, AwClient};
-use chrono::{DateTime, Local, NaiveDate, Utc};
+use chrono::{Local, NaiveDate, Utc};
 use config::{default_config_path, Config};
 use hyprland::Hyprland;
-use serde_json::{Map, Value};
+use storage::{IntervalPayload, IntervalWriter, Storage};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -41,33 +42,51 @@ struct Opts {
     anchor: Option<String>,
     select_start_ms: Option<i64>,
     select_end_ms: Option<i64>,
+    from_db: Option<PathBuf>,
+    window_bucket: Option<String>,
+    afk_bucket: Option<String>,
+    replace: bool,
+    no_categories: bool,
 }
 
 fn help() -> &'static str {
-    "focustime — ActivityWatch watcher and reporter for Hyprland\n\
+    "focustime — focused screen-time watcher for Hyprland / Omarchy\n\
      \n\
      Usage:\n\
-       focustime watch  [--config PATH] [--server URL]\n\
-       focustime report [--config PATH] [--server URL]\n\
+       focustime watch  [--config PATH]\n\
+       focustime report [--config PATH]\n\
          [--view day|week|month] [--anchor YYYY-MM-DD]\n\
+         [--select-start-ms MS --select-end-ms MS]\n\
+       focustime migrate [--config PATH] [--from-db PATH] [--server URL]\n\
+         [--window-bucket NAME] [--afk-bucket NAME] [--replace]\n\
+         [--no-categories]\n\
+       focustime version\n\
      \n\
      Commands:\n\
-       watch        Track the active Hyprland window and idle state into ActivityWatch\n\
+       watch        Track the active Hyprland window and idle state into SQLite\n\
        report       Print a JSON summary of today and the last 7 days\n\
+       migrate      Import window/AFK events and categories from ActivityWatch\n\
        version      Print the focustime version\n\
      \n\
      Options:\n\
        --config PATH   TOML config (default ~/.config/focustime/config.toml)\n\
-       --server URL    ActivityWatch server (default http://127.0.0.1:5600)\n\
+       --from-db PATH  ActivityWatch SQLite database to migrate from\n\
+                       (aw-server-rust sqlite.db or aw-server peewee db)\n\
+       --server URL    ActivityWatch server to migrate from\n\
+                       (default http://127.0.0.1:5600, falls back to --from-db)\n\
+       --window-bucket NAME, --afk-bucket NAME\n\
+                       Pick specific ActivityWatch buckets when migrating\n\
+       --replace       Clear existing Focustime events before importing\n\
+       --no-categories Skip importing ActivityWatch category settings\n\
        --view VIEW     Chart range: day (default), week or month\n\
        --anchor DATE   Date YYYY-MM-DD inside the chart range (default today)\n\
        --select-start-ms MS, --select-end-ms MS\n\
                        Optional selected bar interval (unix milliseconds)\n\
      \n\
-     Categories can be defined locally in config.toml under [categories] using the\n\
-     same shape as ActivityWatch settings (category_sets + active_set_ids, or\n\
-     legacy classes). When [categories] is present it overrides the server\n\
-     settings; otherwise Focustime reads GET /api/0/settings.\n"
+     Data is stored in ~/.local/share/focustime/focustime.db (override with\n\
+     FOCUSTIME_DB). Categories can be defined in config.toml under [categories]\n\
+     using the same shape as ActivityWatch settings (category_sets +\n\
+     active_set_ids, or legacy classes); otherwise the embedded defaults apply.\n"
 }
 
 fn parse_args(args: &[String]) -> Result<Opts, String> {
@@ -78,6 +97,11 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
     let mut anchor = None;
     let mut select_start_ms = None;
     let mut select_end_ms = None;
+    let mut from_db = None;
+    let mut window_bucket = None;
+    let mut afk_bucket = None;
+    let mut replace = false;
+    let mut no_categories = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -96,6 +120,29 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
                 }
                 server = Some(args[i].clone());
             }
+            "--from-db" => {
+                i += 1;
+                if i >= args.len() {
+                    return Err("--from-db requires a path".into());
+                }
+                from_db = Some(PathBuf::from(&args[i]));
+            }
+            "--window-bucket" => {
+                i += 1;
+                if i >= args.len() {
+                    return Err("--window-bucket requires a name".into());
+                }
+                window_bucket = Some(args[i].clone());
+            }
+            "--afk-bucket" => {
+                i += 1;
+                if i >= args.len() {
+                    return Err("--afk-bucket requires a name".into());
+                }
+                afk_bucket = Some(args[i].clone());
+            }
+            "--replace" => replace = true,
+            "--no-categories" => no_categories = true,
             "--view" => {
                 i += 1;
                 if i >= args.len() {
@@ -137,6 +184,15 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
             }
             arg if arg.starts_with("--server=") => {
                 server = Some(arg["--server=".len()..].to_string());
+            }
+            arg if arg.starts_with("--from-db=") => {
+                from_db = Some(PathBuf::from(&arg["--from-db=".len()..]));
+            }
+            arg if arg.starts_with("--window-bucket=") => {
+                window_bucket = Some(arg["--window-bucket=".len()..].to_string());
+            }
+            arg if arg.starts_with("--afk-bucket=") => {
+                afk_bucket = Some(arg["--afk-bucket=".len()..].to_string());
             }
             arg if arg.starts_with("--view=") => {
                 view = Some(arg["--view=".len()..].to_string());
@@ -182,6 +238,11 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
         anchor,
         select_start_ms,
         select_end_ms,
+        from_db,
+        window_bucket,
+        afk_bucket,
+        replace,
+        no_categories,
     })
 }
 
@@ -214,13 +275,6 @@ fn sanitize_hostname(input: &str) -> String {
     }
 }
 
-fn window_data(app: &str, title: &str) -> Map<String, Value> {
-    let mut data = Map::new();
-    data.insert("app".into(), Value::String(app.to_string()));
-    data.insert("title".into(), Value::String(title.to_string()));
-    data
-}
-
 fn config_path(opts: &Opts) -> PathBuf {
     opts.config.clone().unwrap_or_else(default_config_path)
 }
@@ -233,6 +287,10 @@ fn server_for(cfg: &Config, opts: &Opts) -> String {
     opts.server
         .clone()
         .unwrap_or_else(|| cfg.general.server.clone())
+}
+
+fn now_ms() -> i64 {
+    Utc::now().timestamp_millis()
 }
 
 pub(crate) fn ensure_wayland_display() {
@@ -273,39 +331,29 @@ pub(crate) fn ensure_wayland_display() {
 }
 
 fn run_watch(opts: &Opts) -> Result<(), String> {
-    let cfg = Config::load(&config_path(opts))?;
-    let server = server_for(&cfg, opts);
-    let aw = AwClient::new(&server);
-    let host = hostname();
-    let heartbeat = cfg.general.heartbeat_seconds;
+    let cfg = load_config(opts)?;
+    let db_path = storage::default_db_path();
+    let storage = Storage::open(&db_path)?;
+    let heartbeat_ms = (cfg.general.heartbeat_seconds * 1000.0).max(1000.0) as i64;
     let poll = Duration::from_secs_f64(cfg.general.poll_seconds.max(0.25));
 
     if let Some(path) = &cfg.loaded_from {
         eprintln!(
             "[focustime] watching Hyprland -> {} (config {})",
-            server,
+            db_path.display(),
             path.display()
         );
     } else {
         eprintln!(
             "[focustime] watching Hyprland -> {} (default config)",
-            server
+            db_path.display()
         );
     }
 
     install_signal_handlers();
     ensure_wayland_display();
 
-    let window_bucket_id = format!("aw-watcher-window_{host}");
-    let afk_bucket_id = format!("aw-watcher-afk_{host}");
-    let mut window_bucket = AwBucket::new(
-        window_bucket_id,
-        "currentwindow",
-        "aw-watcher-window",
-        host.clone(),
-        heartbeat,
-    );
-
+    let mut writer = IntervalWriter::new(storage, heartbeat_ms);
     let stop_flag = Arc::new(AtomicBool::new(false));
     let mut idle_handle: Option<thread::JoinHandle<()>> = None;
     let mut hyprland: Option<Hyprland> = None;
@@ -333,19 +381,23 @@ fn run_watch(opts: &Opts) -> Result<(), String> {
                 if let Some(handle) = idle_handle.take() {
                     let _ = handle.join();
                 }
-                let aw_clone = aw.clone();
-                let bucket = afk_bucket_id.clone();
-                let host_clone = host.clone();
+                let db_clone = db_path.clone();
                 let stop_clone = Arc::clone(&stop_flag);
                 let timeout = cfg.general.idle_seconds;
+                let heartbeat = cfg.general.heartbeat_seconds;
                 idle_handle = Some(thread::spawn(move || {
-                    idle::run_afk(aw_clone, bucket, host_clone, timeout, heartbeat, stop_clone);
+                    idle::run_afk(db_clone, timeout, heartbeat, stop_clone);
                 }));
             }
             match hypr.active_window() {
                 Ok(window) => {
-                    let data = window.as_ref().map(|w| window_data(&w.app, &w.title));
-                    window_bucket.update(&aw, data, Utc::now());
+                    let payload = window.as_ref().map(|w| IntervalPayload::Window {
+                        app: w.app.clone(),
+                        title: w.title.clone(),
+                    });
+                    if let Err(e) = writer.update(now_ms(), payload) {
+                        eprintln!("[focustime] storage: {e}");
+                    }
                 }
                 Err(e) => {
                     eprintln!("[focustime] {}", e);
@@ -362,58 +414,26 @@ fn run_watch(opts: &Opts) -> Result<(), String> {
         }
     }
 
-    // Best-effort flush so the last event ends at shutdown, not at the
-    // previous periodic heartbeat.
-    let now = Utc::now();
+    let end_ms = now_ms();
     stop_flag.store(true, Ordering::Relaxed);
     if idle_handle.is_some() {
-        // Give the idle thread its final heartbeat before closing the window.
+        // Give the idle thread its final flush before closing the window row.
         thread::sleep(Duration::from_millis(600));
     }
-    window_bucket.close(&aw, now);
-    if let Some(handle) = idle_handle {
+    if let Some(handle) = idle_handle.take() {
         let _ = handle.join();
     }
+    writer.close(end_ms)?;
     Ok(())
-}
-
-fn find_bucket(
-    buckets: &std::collections::HashMap<String, Value>,
-    preferred: &str,
-    kind: &str,
-) -> Option<String> {
-    if buckets.contains_key(preferred) {
-        return Some(preferred.to_string());
-    }
-    let mut candidates: Vec<&String> = buckets
-        .iter()
-        .filter(|(_, b)| b.get("type").and_then(Value::as_str) == Some(kind))
-        .map(|(id, _)| id)
-        .collect();
-    candidates.sort();
-    candidates.first().map(|id| (*id).clone())
-}
-
-fn fetch_events(
-    aw: &AwClient,
-    bucket: Option<&str>,
-    start: DateTime<Utc>,
-    end: DateTime<Utc>,
-) -> Result<Vec<aw::Event>, String> {
-    match bucket {
-        Some(id) => aw.get_events(id, start, end),
-        None => Ok(Vec::new()),
-    }
 }
 
 fn run_report(opts: &Opts) -> Result<(), String> {
     let mut cfg = load_config(opts)?;
-    let server = server_for(&cfg, opts);
-    let aw = AwClient::new(&server);
     if !cfg.categories_configured {
-        let settings = aw.get_settings().map_err(|e| format!("categories: {e}"))?;
-        cfg.categories = categories::Categories::from_settings(&settings)?;
+        cfg.categories = categories::Categories::from_settings(&serde_json::json!({}))?;
     }
+    let db_path = storage::default_db_path();
+    let storage = Storage::open(&db_path)?;
     let host = hostname();
     let now = Utc::now();
     let start = report::range_start(now);
@@ -429,28 +449,18 @@ fn run_report(opts: &Opts) -> Result<(), String> {
             .map_err(|e| format!("invalid --anchor '{value}': {e}"))?,
     };
 
-    let buckets = aw.list_buckets().map_err(|e| {
-        format!(
-            "cannot reach ActivityWatch at {server}: {e}\n\
-             is aw-server running? try: systemctl --user status focustime-server"
-        )
-    })?;
-    let window_id = find_bucket(
-        &buckets,
-        &format!("aw-watcher-window_{host}"),
-        "currentwindow",
-    );
-    let afk_id = find_bucket(&buckets, &format!("aw-watcher-afk_{host}"), "afkstatus");
-
-    let window_events = fetch_events(&aw, window_id.as_deref(), start, now)?;
-    let afk_events = fetch_events(&aw, afk_id.as_deref(), start, now)?;
+    let start_ms = start.timestamp_millis();
+    let now_ms = now.timestamp_millis();
+    let window_events = storage.window_events(start_ms, now_ms)?;
+    let afk_events = storage.afk_events(start_ms, now_ms)?;
     let (chart_start, chart_end) = report::chart_range(view, anchor);
-    let reuse = chart_start.timestamp_millis() >= start.timestamp_millis() || chart_start > now;
+    let reuse = chart_start.timestamp_millis() >= start_ms || chart_start > now;
     let extra_chart = if !reuse {
-        let end = chart_end.min(now);
+        let cs = chart_start.timestamp_millis();
+        let ce = chart_end.min(now).timestamp_millis();
         Some((
-            fetch_events(&aw, window_id.as_deref(), chart_start, end)?,
-            fetch_events(&aw, afk_id.as_deref(), chart_start, end)?,
+            storage.window_events(cs, ce)?,
+            storage.afk_events(cs, ce)?,
         ))
     } else {
         None
@@ -459,7 +469,6 @@ fn run_report(opts: &Opts) -> Result<(), String> {
         Some((w, a)) => (w.as_slice(), a.as_slice()),
         None => (window_events.as_slice(), afk_events.as_slice()),
     };
-    let available = window_id.is_some();
     let selection = match (opts.select_start_ms, opts.select_end_ms) {
         (None, None) => None,
         (Some(s), Some(e)) if e > s => Some((s, e)),
@@ -468,14 +477,15 @@ fn run_report(opts: &Opts) -> Result<(), String> {
         }
         _ => return Err("--select-start-ms and --select-end-ms must be used together".into()),
     };
+    let db_label = db_path.display().to_string();
     let report = report::build_report(
         &cfg,
         now,
         &host,
-        aw.base(),
+        &db_label,
         &window_events,
         &afk_events,
-        available,
+        true,
         view,
         anchor,
         chart_window,
@@ -487,11 +497,32 @@ fn run_report(opts: &Opts) -> Result<(), String> {
     Ok(())
 }
 
+fn run_migrate(opts: &Opts) -> Result<(), String> {
+    let cfg = load_config(opts)?;
+    let cfg_path = config_path(opts);
+    let host = hostname();
+    let server = server_for(&cfg, opts);
+    let text = migrate::run(&migrate::MigrateOptions {
+        from_db: opts.from_db.as_deref(),
+        server: &server,
+        explicit_server: opts.server.is_some(),
+        config_path: &cfg_path,
+        host: &host,
+        window_bucket: opts.window_bucket.as_deref(),
+        afk_bucket: opts.afk_bucket.as_deref(),
+        replace: opts.replace,
+        no_categories: opts.no_categories,
+    })?;
+    println!("{text}");
+    Ok(())
+}
+
 fn run(args: &[String]) -> Result<(), String> {
     let opts = parse_args(args)?;
     match opts.command.as_str() {
         "watch" => run_watch(&opts),
         "report" => run_report(&opts),
+        "migrate" => run_migrate(&opts),
         "version" | "--version" => {
             println!("focustime {}", env!("CARGO_PKG_VERSION"));
             Ok(())

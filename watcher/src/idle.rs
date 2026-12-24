@@ -1,7 +1,6 @@
-use crate::aw::{AwBucket, AwClient};
-use chrono::Utc;
-use serde_json::{Map, Value};
+use crate::storage::{IntervalPayload, IntervalWriter, Storage};
 use std::os::fd::AsRawFd;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -12,15 +11,6 @@ use wayland_protocols::ext::idle_notify::v1::client::ext_idle_notification_v1::{
     Event as IdleEvent, ExtIdleNotificationV1,
 };
 use wayland_protocols::ext::idle_notify::v1::client::ext_idle_notifier_v1::ExtIdleNotifierV1;
-
-fn afk_data(afk: bool) -> Map<String, Value> {
-    let mut data = Map::new();
-    data.insert(
-        "status".into(),
-        Value::String(if afk { "afk" } else { "not-afk" }.into()),
-    );
-    data
-}
 
 struct State {
     idle: bool,
@@ -62,9 +52,7 @@ impl Dispatch<ExtIdleNotificationV1, ()> for State {
 }
 
 fn run_inner(
-    aw: &AwClient,
-    bucket_id: &str,
-    hostname: &str,
+    db_path: &PathBuf,
     timeout_secs: u64,
     heartbeat_secs: f64,
     stop: &AtomicBool,
@@ -98,14 +86,14 @@ fn run_inner(
         .roundtrip(&mut state)
         .map_err(|e| format!("Wayland roundtrip: {e}"))?;
 
-    let mut bucket = AwBucket::new(
-        bucket_id.to_string(),
-        "afkstatus",
-        "aw-watcher-afk",
-        hostname.to_string(),
-        heartbeat_secs,
-    );
-    bucket.update(aw, Some(afk_data(state.idle)), Utc::now());
+    let storage = Storage::open(db_path)?;
+    let mut writer = IntervalWriter::new(storage, (heartbeat_secs * 1000.0) as i64);
+    let payload = |afk: bool| {
+        Some(IntervalPayload::Afk {
+            status: if afk { "afk" } else { "not-afk" }.into(),
+        })
+    };
+    writer.update(now_ms(), payload(state.idle))?;
 
     while !stop.load(Ordering::Relaxed) {
         let _ = queue.flush();
@@ -124,10 +112,14 @@ fn run_inner(
         if let Err(e) = queue.dispatch_pending(&mut state) {
             return Err(format!("Wayland dispatch: {e}"));
         }
-        bucket.update(aw, Some(afk_data(state.idle)), Utc::now());
+        writer.update(now_ms(), payload(state.idle))?;
     }
-    bucket.close(aw, Utc::now());
+    writer.close(now_ms())?;
     Ok(())
+}
+
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
 }
 
 fn sleep_interruptible(stop: &AtomicBool, duration: Duration) {
@@ -145,9 +137,7 @@ fn sleep_interruptible(stop: &AtomicBool, duration: Duration) {
 /// temporarily unavailable (for example during session startup), retries with
 /// backoff instead of giving up; window tracking keeps working meanwhile.
 pub fn run_afk(
-    aw: AwClient,
-    bucket_id: String,
-    hostname: String,
+    db_path: PathBuf,
     timeout_secs: u64,
     heartbeat_secs: f64,
     stop: Arc<AtomicBool>,
@@ -158,9 +148,7 @@ pub fn run_afk(
         crate::ensure_wayland_display();
         let started = Instant::now();
         match run_inner(
-            &aw,
-            &bucket_id,
-            &hostname,
+            &db_path,
             timeout_secs,
             heartbeat_secs,
             &stop,

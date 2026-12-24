@@ -1,6 +1,6 @@
 [package]
 name = "focustime"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Low-overhead ActivityWatch watcher and reporter for Hyprland / Omarchy"
 license = "MIT"
@@ -13,6 +13,7 @@ path = "src/main.rs"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 libc = "0.2"
 regex = "1"
+rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"

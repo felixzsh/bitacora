@@ -5,20 +5,20 @@
 #   systemctl --user restart focustime-watcher.service
 
 [general]
+# ActivityWatch server used only as the default source for `focustime migrate`.
 server = "http://127.0.0.1:5600"
 # How often the watcher asks Hyprland for the active window (seconds).
 poll_seconds = 1
-# How often ActivityWatch receives a heartbeat while nothing changes (seconds).
+# How often the open interval is flushed to SQLite while nothing changes (seconds).
 heartbeat_seconds = 20
 # Mark as away after this many idle seconds. AFK is always active: 0 uses 180.
 idle_seconds = 180
 
 # Categories
 # ----------
-# Categories can be defined here with the same shape as ActivityWatch's
-# settings (`category_sets` + `active_set_ids`, or legacy `classes`). When a
-# [categories] table is present it is used instead of the ActivityWatch server
-# settings; otherwise they are read from GET /api/0/settings.
+# Categories are defined here with the same shape as ActivityWatch's settings
+# (`category_sets` + `active_set_ids`, or legacy `classes`). Without a
+# [categories] table the embedded default categories are used.
 #
 # Rules: `type = "regex"` or `"none"`, optional `regex`, `ignore_case`,
 # `select_keys` (["app", "title"]), `priority`/`weight`; `data.color`,
