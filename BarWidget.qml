@@ -865,11 +865,29 @@ BarWidget {
         return Format.dayShort(dateStr, Qt.locale(I18n.formatLocale))
     }
 
+    function formatLocalDateTime(ms) {
+        var d = new Date(Number(ms) || 0)
+        if (isNaN(d.getTime()))
+            return ""
+        function pad(v) { return (v < 10 ? "0" : "") + v }
+        var dateStr = d.getFullYear() + "-" + pad(d.getMonth() + 1)
+            + "-" + pad(d.getDate())
+        var label = Format.dateLabel(dateStr,
+            Qt.locale(I18n.formatLocale), true)
+        var time = pad(d.getHours()) + ":" + pad(d.getMinutes())
+        return label ? label + " · " + time : time
+    }
+
     function chartPeriodLabel() {
         if (root.activeChartMode === "plan") {
-            return root.planSelected
-                ? Format.safeText(root.planSelected.name || "", 80)
-                : strings.t("panel.plan")
+            if (!root.planSelected)
+                return strings.t("panel.plan")
+            var name = Format.safeText(root.planSelected.name || "", 200)
+            var started = Number(root.planSelected.started_ms || 0)
+            if (!(started > 0))
+                return name
+            var when = root.formatLocalDateTime(started)
+            return when ? name + " · " + when : name
         }
         var c = root.chart
         if (!c)
@@ -1626,6 +1644,75 @@ BarWidget {
         }
     }
 
+    component MarqueeText: Item {
+        id: mq
+        property string text: ""
+        property color color: root.textColor
+        property bool animate: true
+        property real gap: Style.space(28)
+        property real speed: 36
+        readonly property real contentWidth: mqText1.implicitWidth
+        readonly property bool scrolling: mq.animate && mq.width > 0
+            && mq.contentWidth > mq.width + 1
+        property real scrollX: 0
+        implicitWidth: mqText1.implicitWidth
+        implicitHeight: mqText1.implicitHeight
+        clip: true
+
+        onTextChanged: {
+            mq.scrollX = 0
+            if (mq.scrolling)
+                mqAnim.restart()
+        }
+
+        Row {
+            id: mqRow
+            x: mq.scrolling
+                ? mq.scrollX
+                : Math.max(0, (mq.width - mq.contentWidth) / 2)
+            y: Math.max(0, (mq.height - height) / 2)
+            spacing: mq.gap
+
+            Text {
+                id: mqText1
+                textFormat: Text.PlainText
+                text: mq.text
+                color: mq.color
+                font.family: Style.font.family
+                font.pixelSize: Style.font.body
+                font.bold: true
+                renderType: Text.NativeRendering
+            }
+            Text {
+                visible: mq.scrolling
+                textFormat: Text.PlainText
+                text: mq.text
+                color: mq.color
+                font.family: Style.font.family
+                font.pixelSize: Style.font.body
+                font.bold: true
+                renderType: Text.NativeRendering
+            }
+        }
+
+        SequentialAnimation {
+            id: mqAnim
+            running: mq.scrolling
+            loops: Animation.Infinite
+            onRunningChanged: if (!running) mq.scrollX = 0
+            PauseAnimation { duration: 1600 }
+            NumberAnimation {
+                target: mq
+                property: "scrollX"
+                from: 0
+                to: -(mq.contentWidth + mq.gap)
+                duration: Math.max(2600,
+                    (mq.contentWidth + mq.gap) / mq.speed * 1000)
+                easing.type: Easing.Linear
+            }
+        }
+    }
+
     component NavButton: Rectangle {
         id: nav
         property string glyph: "‹"
@@ -1988,15 +2075,10 @@ BarWidget {
                             enabled: root.chartCanShift(-1)
                             onActivated: root.shiftChart(-1)
                         }
-                        Text {
-                            textFormat: Text.PlainText
+                        MarqueeText {
                             text: root.chartPeriodLabel()
-                            color: root.textColor
-                            font.family: Style.font.family
-                            font.pixelSize: Style.font.body
-                            font.bold: true
-                            horizontalAlignment: Text.AlignHCenter
-                            elide: Text.ElideRight
+                            animate: root.activeChartMode === "plan"
+                            Layout.alignment: Qt.AlignVCenter
                             Layout.preferredWidth: root.activeChartMode
                                     === "plan"
                                 ? Style.space(160) : Style.space(124)

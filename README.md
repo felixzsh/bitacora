@@ -142,7 +142,9 @@ line marking the planned time (and a faint outline) so you can see finished
 early or overtime at a glance. Future scheduled occurrences appear as
 planned outlines only. The arrows move chronologically between recorded plan
 sessions and future scheduled occurrences (same day or skipping days), and
-**Next** appears beside the chart for the active session.
+**Next** appears beside the chart for the active session. The session title in the
+header includes its start date and time, and scrolls like a marquee when it is
+too long for the label.
 
 ## CLI / agent queries
 
