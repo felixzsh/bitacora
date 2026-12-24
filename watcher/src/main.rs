@@ -9,13 +9,14 @@ mod mask;
 mod migrate;
 mod plan;
 mod report;
+mod schedule;
 mod storage;
 
 use chrono::{Local, NaiveDate, Utc};
 use config::{default_config_path, Config};
 use hyprland::Hyprland;
 use storage::{IntervalPayload, IntervalWriter, Storage};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -45,6 +46,15 @@ struct Opts {
     select_start_ms: Option<i64>,
     select_end_ms: Option<i64>,
     plan_session: Option<i64>,
+    plan_key: Option<String>,
+    plan_occurrence: Option<i64>,
+    plan_sequence: Option<String>,
+    plan_time: Option<String>,
+    plan_from_date: Option<String>,
+    plan_to_date: Option<String>,
+    plan_every_days: Option<i64>,
+    plan_weekdays: Option<String>,
+    plan_name: Option<String>,
     from_db: Option<PathBuf>,
     window_bucket: Option<String>,
     afk_bucket: Option<String>,
@@ -68,7 +78,12 @@ fn help() -> &'static str {
        focustime report [--config PATH]\n\
          [--view day|week|month] [--anchor YYYY-MM-DD]\n\
          [--select-start-ms MS --select-end-ms MS] [--from TIME --to TIME]\n\
-         [--plan-session ID]\n\
+         [--plan-session ID | --plan-key s:ID|o:ID]\n\
+       focustime plan schedule --sequence FILE --time HH:MM --from-date D\n\
+         [--to-date D] [--every-days N] [--weekdays mon,tue,...] [--name NAME]\n\
+       focustime plan schedules | unschedule ID\n\
+       focustime plan occurrences [--from TIME] [--to TIME]\n\
+       focustime plan start [PLAN.toml] | start --occurrence ID | next | status | stop\n\
        focustime status [--config PATH]\n\
        focustime summary [--config PATH] [--from TIME] [--to TIME]\n\
          [--by app|title|category]\n\
@@ -76,7 +91,6 @@ fn help() -> &'static str {
          [--type window|afk|all] [--app TEXT] [--category ID]\n\
          [--limit N]\n\
        focustime categories [--config PATH]\n\
-       focustime plan start [PLAN.toml] | next | status | stop\n\
        focustime plan review [--from TIME] [--to TIME]\n\
        focustime migrate [--config PATH] [--from-db PATH] [--server URL]\n\
          [--window-bucket NAME] [--afk-bucket NAME] [--replace]\n\
@@ -118,6 +132,14 @@ fn help() -> &'static str {
                        Optional selected bar interval (unix milliseconds)\n\
        --plan-session ID\n\
                        Plan session selected in the Plan chart\n\
+       --plan-key KEY  Plan chart item: s:ID (session) or o:ID (scheduled)\n\
+       --occurrence ID Start a pending scheduled plan occurrence\n\
+       --sequence PATH Sequence TOML file (or name under sequences/)\n\
+       --time HH:MM, --from-date DATE, --to-date DATE\n\
+                       Schedule time and inclusive local date range\n\
+       --every-days N  Repeat every N days inside the date range\n\
+       --weekdays mon,tue,...  Restrict occurrences to weekdays\n\
+       --name NAME     Override the schedule display name\n\
      \n\
      Data is stored in ~/.local/share/focustime/focustime.db (override with\n\
      FOCUSTIME_DB). Categories can be defined in config.toml under [categories]\n\
@@ -134,6 +156,15 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
     let mut select_start_ms = None;
     let mut select_end_ms = None;
     let mut plan_session = None;
+    let mut plan_key = None;
+    let mut plan_occurrence = None;
+    let mut plan_sequence = None;
+    let mut plan_time = None;
+    let mut plan_from_date = None;
+    let mut plan_to_date = None;
+    let mut plan_every_days = None;
+    let mut plan_weekdays = None;
+    let mut plan_name = None;
     let mut from_db = None;
     let mut window_bucket = None;
     let mut afk_bucket = None;
@@ -288,6 +319,77 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
                         .map_err(|_| "invalid --plan-session".to_string())?,
                 );
             }
+            "--plan-key" => {
+                i += 1;
+                if i >= args.len() {
+                    return Err("--plan-key requires a key".into());
+                }
+                plan_key = Some(args[i].clone());
+            }
+            "--occurrence" => {
+                i += 1;
+                if i >= args.len() {
+                    return Err("--occurrence requires an id".into());
+                }
+                plan_occurrence = Some(
+                    args[i]
+                        .parse::<i64>()
+                        .map_err(|_| "invalid --occurrence".to_string())?,
+                );
+            }
+            "--sequence" => {
+                i += 1;
+                if i >= args.len() {
+                    return Err("--sequence requires a path or name".into());
+                }
+                plan_sequence = Some(args[i].clone());
+            }
+            "--time" => {
+                i += 1;
+                if i >= args.len() {
+                    return Err("--time requires HH:MM".into());
+                }
+                plan_time = Some(args[i].clone());
+            }
+            "--from-date" => {
+                i += 1;
+                if i >= args.len() {
+                    return Err("--from-date requires YYYY-MM-DD".into());
+                }
+                plan_from_date = Some(args[i].clone());
+            }
+            "--to-date" => {
+                i += 1;
+                if i >= args.len() {
+                    return Err("--to-date requires YYYY-MM-DD".into());
+                }
+                plan_to_date = Some(args[i].clone());
+            }
+            "--every-days" => {
+                i += 1;
+                if i >= args.len() {
+                    return Err("--every-days requires a number".into());
+                }
+                plan_every_days = Some(
+                    args[i]
+                        .parse::<i64>()
+                        .map_err(|_| "invalid --every-days".to_string())?,
+                );
+            }
+            "--weekdays" => {
+                i += 1;
+                if i >= args.len() {
+                    return Err("--weekdays requires a comma list".into());
+                }
+                plan_weekdays = Some(args[i].clone());
+            }
+            "--name" => {
+                i += 1;
+                if i >= args.len() {
+                    return Err("--name requires text".into());
+                }
+                plan_name = Some(args[i].clone());
+            }
             arg if arg.starts_with("--config=") => {
                 config = Some(PathBuf::from(&arg["--config=".len()..]));
             }
@@ -355,6 +457,41 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
                         .map_err(|_| "invalid --plan-session".to_string())?,
                 );
             }
+            arg if arg.starts_with("--plan-key=") => {
+                plan_key = Some(arg["--plan-key=".len()..].to_string());
+            }
+            arg if arg.starts_with("--occurrence=") => {
+                plan_occurrence = Some(
+                    arg["--occurrence=".len()..]
+                        .parse::<i64>()
+                        .map_err(|_| "invalid --occurrence".to_string())?,
+                );
+            }
+            arg if arg.starts_with("--sequence=") => {
+                plan_sequence = Some(arg["--sequence=".len()..].to_string());
+            }
+            arg if arg.starts_with("--time=") => {
+                plan_time = Some(arg["--time=".len()..].to_string());
+            }
+            arg if arg.starts_with("--from-date=") => {
+                plan_from_date = Some(arg["--from-date=".len()..].to_string());
+            }
+            arg if arg.starts_with("--to-date=") => {
+                plan_to_date = Some(arg["--to-date=".len()..].to_string());
+            }
+            arg if arg.starts_with("--every-days=") => {
+                plan_every_days = Some(
+                    arg["--every-days=".len()..]
+                        .parse::<i64>()
+                        .map_err(|_| "invalid --every-days".to_string())?,
+                );
+            }
+            arg if arg.starts_with("--weekdays=") => {
+                plan_weekdays = Some(arg["--weekdays=".len()..].to_string());
+            }
+            arg if arg.starts_with("--name=") => {
+                plan_name = Some(arg["--name=".len()..].to_string());
+            }
             arg if arg.starts_with('-') => {
                 return Err(format!("unknown option: {arg}"));
             }
@@ -382,6 +519,15 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
         select_start_ms,
         select_end_ms,
         plan_session,
+        plan_key,
+        plan_occurrence,
+        plan_sequence,
+        plan_time,
+        plan_from_date,
+        plan_to_date,
+        plan_every_days,
+        plan_weekdays,
+        plan_name,
         from_db,
         window_bucket,
         afk_bucket,
@@ -482,23 +628,17 @@ pub(crate) fn ensure_wayland_display() {
     }
 }
 
-fn send_notification(title: &str, body: &str, next: Option<(&Path, &Path)>) {
+fn send_notification(title: &str, body: &str, actions: &[(&str, Vec<String>)]) {
     let mut omarchy_args = vec![
         "--app-name".into(),
         "Focustime".into(),
         title.into(),
         body.into(),
     ];
-    if let Some((bin, cfg)) = next {
-        omarchy_args.extend([
-            "--action".into(),
-            "Next".into(),
-            bin.display().to_string(),
-            "plan".into(),
-            "next".into(),
-            "--config".into(),
-            cfg.display().to_string(),
-        ]);
+    for (label, argv) in actions {
+        omarchy_args.push("--action".into());
+        omarchy_args.push((*label).into());
+        omarchy_args.extend(argv.iter().cloned());
     }
     let candidates: [(&str, Vec<String>); 2] = [
         ("omarchy-notification-send", omarchy_args),
@@ -529,9 +669,16 @@ fn send_notification(title: &str, body: &str, next: Option<(&Path, &Path)>) {
 fn run_watch(opts: &Opts) -> Result<(), String> {
     let cfg = load_config(opts)?;
     let cfg_path = config_path(opts);
-    let next_action = std::env::current_exe()
-        .ok()
-        .map(|bin| (bin, cfg_path.clone()));
+    let bin_path = std::env::current_exe().ok();
+    let next_argv = bin_path.as_ref().map(|bin| {
+        vec![
+            bin.display().to_string(),
+            "plan".into(),
+            "next".into(),
+            "--config".into(),
+            cfg_path.display().to_string(),
+        ]
+    });
     let db_path = storage::default_db_path();
     let storage = Storage::open(&db_path)?;
     let plan_storage = Storage::open(&db_path)?;
@@ -611,12 +758,19 @@ fn run_watch(opts: &Opts) -> Result<(), String> {
         let check_ms = now_ms();
         if check_ms - last_plan_check_ms >= 2000 {
             last_plan_check_ms = check_ms;
+            if let Err(e) = schedule::mark_missed(&plan_storage, check_ms) {
+                eprintln!("[focustime] schedule: {e}");
+            }
             match plan_storage.active_plan_session() {
                 Ok(Some((session, blocks))) => {
                     if let Some(block) = blocks
                         .iter()
                         .find(|b| b.started_ms.is_some() && b.ended_ms.is_none())
                     {
+                        let actions: Vec<(&str, Vec<String>)> = next_argv
+                            .as_ref()
+                            .map(|argv| vec![("Next", argv.clone())])
+                            .unwrap_or_default();
                         for (title, body) in plan::collect_notifications(
                             &cfg,
                             &session,
@@ -624,18 +778,38 @@ fn run_watch(opts: &Opts) -> Result<(), String> {
                             check_ms,
                             &mut notify_state,
                         ) {
-                            send_notification(
-                                &title,
-                                &body,
-                                next_action
-                                    .as_ref()
-                                    .map(|(bin, cfg)| (bin.as_path(), cfg.as_path())),
-                            );
+                            send_notification(&title, &body, &actions);
                         }
                     }
                 }
                 Ok(None) => {}
                 Err(e) => eprintln!("[focustime] plan: {e}"),
+            }
+            match schedule::due_notifications(&plan_storage, &cfg, check_ms) {
+                Ok(due) => {
+                    for item in due {
+                        let mut actions: Vec<(&str, Vec<String>)> = Vec::new();
+                        if let Some(bin) = &bin_path {
+                            actions.push((
+                                "Start",
+                                vec![
+                                    bin.display().to_string(),
+                                    "plan".into(),
+                                    "start".into(),
+                                    "--occurrence".into(),
+                                    item.id.to_string(),
+                                    "--config".into(),
+                                    cfg_path.display().to_string(),
+                                ],
+                            ));
+                        }
+                        send_notification(&item.title, &item.body, &actions);
+                        if let Err(e) = plan_storage.mark_occurrence_notified(item.id, check_ms) {
+                            eprintln!("[focustime] schedule: {e}");
+                        }
+                    }
+                }
+                Err(e) => eprintln!("[focustime] schedule: {e}"),
             }
         }
 
@@ -739,13 +913,19 @@ fn run_report(opts: &Opts) -> Result<(), String> {
         &afk_events,
         selection,
     );
+    if let Err(e) = schedule::mark_missed(&storage, now_ms) {
+        eprintln!("[focustime] schedule: {e}");
+    }
     let plan_range = report::day_bounds(anchor);
+    let plan_key = opts.plan_key.clone().or_else(|| {
+        opts.plan_session.map(|id| format!("s:{id}"))
+    });
     let plan_value = plan::report_value(
         &storage,
         &cfg,
         plan_range.0,
         plan_range.1,
-        opts.plan_session,
+        plan_key.as_deref(),
         now_ms,
     )?;
     let mut value = serde_json::to_value(&report).map_err(|e| e.to_string())?;
@@ -804,30 +984,72 @@ fn run_plan(opts: &Opts) -> Result<(), String> {
         .extra
         .first()
         .map(String::as_str)
-        .ok_or_else(|| "usage: focustime plan start|next|status|stop|review".to_string())?;
+        .ok_or_else(|| "usage: focustime plan start|schedule|schedules|unschedule|occurrences|next|status|stop|review".to_string())?;
+    let now = now_ms();
     let json = match action {
         "start" => {
             if opts.extra.len() > 2 {
-                return Err("usage: focustime plan start [PLAN.toml]".into());
+                return Err("usage: focustime plan start [PLAN.toml] | start --occurrence ID".into());
             }
-            let path = opts
+            if let Some(occ_id) = opts.plan_occurrence {
+                plan::start_occurrence(&storage, &cfg, occ_id, now)?
+            } else {
+                let path = opts
+                    .extra
+                    .get(1)
+                    .map(|value| schedule::resolve_sequence_path(value))
+                    .unwrap_or_else(plan::default_plan_path);
+                plan::start(&storage, &cfg, &path, now)?
+            }
+        }
+        "schedule" => {
+            let missing = |flag: &str| format!("missing {flag} for plan schedule");
+            let input = schedule::ScheduleInput {
+                sequence: opts.plan_sequence.clone().ok_or_else(|| missing("--sequence"))?,
+                name: opts.plan_name.clone(),
+                time: opts.plan_time.clone().ok_or_else(|| missing("--time"))?,
+                from_date: opts
+                    .plan_from_date
+                    .clone()
+                    .ok_or_else(|| missing("--from-date"))?,
+                to_date: opts.plan_to_date.clone(),
+                every_days: opts.plan_every_days,
+                weekdays: opts.plan_weekdays.clone(),
+            };
+            schedule::create_schedule(&storage, &input, now)?
+        }
+        "schedules" => schedule::list_schedules_json(&storage)?,
+        "unschedule" => {
+            let id = opts
                 .extra
                 .get(1)
-                .map(PathBuf::from)
-                .unwrap_or_else(plan::default_plan_path);
-            plan::start(&storage, &cfg, &path, now_ms())?
+                .ok_or_else(|| "usage: focustime plan unschedule ID".to_string())?
+                .parse::<i64>()
+                .map_err(|_| "unschedule id must be a number".to_string())?;
+            schedule::remove_schedule_json(&storage, id)?
         }
-        "next" => plan::next(&storage, &cfg, now_ms())?,
-        "status" => plan::status_json(&storage, &cfg, now_ms())?,
-        "stop" => plan::stop(&storage, now_ms())?,
+        "occurrences" => {
+            let (from_ms, to_ms) = if opts.from.is_some() || opts.to.is_some() {
+                api::resolve_range(opts.from.as_deref(), opts.to.as_deref(), now)?
+            } else {
+                (
+                    schedule::local_today_start_ms(now),
+                    now.saturating_add(7 * 24 * 3600 * 1000),
+                )
+            };
+            schedule::list_occurrences_json(&storage, from_ms, to_ms, now)?
+        }
+        "next" => plan::next(&storage, &cfg, now)?,
+        "status" => plan::status_json(&storage, &cfg, now)?,
+        "stop" => plan::stop(&storage, now)?,
         "review" => {
             let (from_ms, to_ms) =
-                api::resolve_range(opts.from.as_deref(), opts.to.as_deref(), now_ms())?;
-            plan::review_json(&storage, &cfg, from_ms, to_ms, now_ms())?
+                api::resolve_range(opts.from.as_deref(), opts.to.as_deref(), now)?;
+            plan::review_json(&storage, &cfg, from_ms, to_ms, now)?
         }
         other => {
             return Err(format!(
-                "unknown plan action: {other} (use start, next, status, stop or review)"
+                "unknown plan action: {other} (use start, schedule, schedules, unschedule, occurrences, next, status, stop or review)"
             ))
         }
     };

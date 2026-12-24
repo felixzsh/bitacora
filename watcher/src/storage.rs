@@ -34,7 +34,8 @@ CREATE TABLE IF NOT EXISTS plan_sessions (
     name TEXT NOT NULL,
     started_ms INTEGER NOT NULL,
     ended_ms INTEGER,
-    source_path TEXT
+    source_path TEXT,
+    occurrence_id INTEGER
 );
 CREATE TABLE IF NOT EXISTS plan_blocks (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -47,6 +48,32 @@ CREATE TABLE IF NOT EXISTS plan_blocks (
 );
 CREATE INDEX IF NOT EXISTS plan_blocks_session_idx
     ON plan_blocks(session_id, position);
+CREATE TABLE IF NOT EXISTS plan_schedules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sequence_path TEXT NOT NULL,
+    name TEXT NOT NULL,
+    time_minutes INTEGER NOT NULL,
+    start_date TEXT NOT NULL,
+    end_date TEXT NOT NULL,
+    every_days INTEGER NOT NULL DEFAULT 1,
+    weekdays_mask INTEGER NOT NULL DEFAULT 0,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_ms INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS plan_occurrences (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    schedule_id INTEGER,
+    sequence_path TEXT NOT NULL,
+    name TEXT NOT NULL,
+    scheduled_start_ms INTEGER NOT NULL,
+    planned_seconds INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'scheduled',
+    notified_at_ms INTEGER,
+    session_id INTEGER,
+    UNIQUE(schedule_id, scheduled_start_ms)
+);
+CREATE INDEX IF NOT EXISTS plan_occurrences_time_idx
+    ON plan_occurrences(scheduled_start_ms);
 INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', '1');
 ";
 
@@ -70,12 +97,40 @@ pub fn default_db_path() -> PathBuf {
 }
 
 #[derive(Debug, Clone)]
+pub struct PlanSchedule {
+    pub id: i64,
+    pub sequence_path: String,
+    pub name: String,
+    pub time_minutes: i64,
+    pub start_date: String,
+    pub end_date: String,
+    pub every_days: i64,
+    pub weekdays_mask: i64,
+    pub enabled: bool,
+    pub created_ms: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct PlanOccurrence {
+    pub id: i64,
+    pub schedule_id: Option<i64>,
+    pub sequence_path: String,
+    pub name: String,
+    pub scheduled_start_ms: i64,
+    pub planned_seconds: i64,
+    pub status: String,
+    pub notified_at_ms: Option<i64>,
+    pub session_id: Option<i64>,
+}
+
+#[derive(Debug, Clone)]
 pub struct PlanSession {
     pub id: i64,
     pub name: String,
     pub started_ms: i64,
     pub ended_ms: Option<i64>,
     pub source_path: Option<String>,
+    pub occurrence_id: Option<i64>,
 }
 
 #[derive(Debug, Clone)]
@@ -108,6 +163,25 @@ impl Storage {
             .map_err(|e| format!("database busy_timeout: {e}"))?;
         conn.execute_batch(SCHEMA)
             .map_err(|e| format!("database schema {}: {e}", path.display()))?;
+        let has_occurrence_col: bool = {
+            let mut stmt = conn
+                .prepare("PRAGMA table_info(plan_sessions)")
+                .map_err(|e| format!("inspect plan_sessions: {e}"))?;
+            let rows = stmt
+                .query_map([], |row| row.get::<_, String>(1))
+                .map_err(|e| format!("inspect plan_sessions: {e}"))?;
+            let mut found = false;
+            for name in rows {
+                if name.map_err(|e| format!("inspect plan_sessions: {e}"))? == "occurrence_id" {
+                    found = true;
+                }
+            }
+            found
+        };
+        if !has_occurrence_col {
+            conn.execute_batch("ALTER TABLE plan_sessions ADD COLUMN occurrence_id INTEGER")
+                .map_err(|e| format!("migrate plan_sessions: {e}"))?;
+        }
         Ok(Self { conn })
     }
 
@@ -319,7 +393,7 @@ impl Storage {
         let session = self
             .conn
             .query_row(
-                "SELECT id, name, started_ms, ended_ms, source_path
+                "SELECT id, name, started_ms, ended_ms, source_path, occurrence_id
                  FROM plan_sessions WHERE id = ?1",
                 [session_id],
                 |row| {
@@ -329,6 +403,7 @@ impl Storage {
                         started_ms: row.get(2)?,
                         ended_ms: row.get(3)?,
                         source_path: row.get(4)?,
+                        occurrence_id: row.get(5)?,
                     })
                 },
             )
@@ -381,41 +456,23 @@ impl Storage {
         Ok(out)
     }
 
-    pub fn plan_session_neighbors(
-        &self,
-        session: &PlanSession,
-    ) -> Result<(Option<i64>, Option<i64>), String> {
-        let prev: Option<i64> = self
-            .conn
-            .query_row(
-                "SELECT id FROM plan_sessions
-                 WHERE started_ms < ?1 OR (started_ms = ?1 AND id < ?2)
-                 ORDER BY started_ms DESC, id DESC LIMIT 1",
-                params![session.started_ms, session.id],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(|e| format!("previous plan session: {e}"))?;
-        let next: Option<i64> = self
-            .conn
-            .query_row(
-                "SELECT id FROM plan_sessions
-                 WHERE started_ms > ?1 OR (started_ms = ?1 AND id > ?2)
-                 ORDER BY started_ms ASC, id ASC LIMIT 1",
-                params![session.started_ms, session.id],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(|e| format!("next plan session: {e}"))?;
-        Ok((prev, next))
-    }
-
     pub fn start_plan_session(
         &self,
         name: &str,
         blocks: &[(String, i64)],
         source_path: Option<&str>,
         now_ms: i64,
+    ) -> Result<(PlanSession, Vec<PlanBlock>), String> {
+        self.start_plan_session_with_occurrence(name, blocks, source_path, now_ms, None)
+    }
+
+    pub fn start_plan_session_with_occurrence(
+        &self,
+        name: &str,
+        blocks: &[(String, i64)],
+        source_path: Option<&str>,
+        now_ms: i64,
+        occurrence_id: Option<i64>,
     ) -> Result<(PlanSession, Vec<PlanBlock>), String> {
         if blocks.is_empty() {
             return Err("the plan must contain at least one block".into());
@@ -439,12 +496,24 @@ impl Storage {
             );
         }
         tx.execute(
-            "INSERT INTO plan_sessions(name, started_ms, ended_ms, source_path)
-             VALUES (?1, ?2, NULL, ?3)",
-            params![name, now_ms, source_path],
+            "INSERT INTO plan_sessions(name, started_ms, ended_ms, source_path, occurrence_id)
+             VALUES (?1, ?2, NULL, ?3, ?4)",
+            params![name, now_ms, source_path, occurrence_id],
         )
         .map_err(|e| format!("start plan session: {e}"))?;
         let session_id = tx.last_insert_rowid();
+        if let Some(occ_id) = occurrence_id {
+            let updated = tx
+                .execute(
+                    "UPDATE plan_occurrences SET status = 'started', session_id = ?1
+                     WHERE id = ?2 AND status = 'scheduled'",
+                    params![session_id, occ_id],
+                )
+                .map_err(|e| format!("start scheduled plan: {e}"))?;
+            if updated == 0 {
+                return Err("scheduled plan is no longer pending".into());
+            }
+        }
         for (index, (block_name, planned_seconds)) in blocks.iter().enumerate() {
             let active_start = if index == 0 { Some(now_ms) } else { None };
             tx.execute(
@@ -503,6 +572,11 @@ impl Storage {
                 params![now_ms, session_id],
             )
             .map_err(|e| format!("finish plan session: {e}"))?;
+            tx.execute(
+                "UPDATE plan_occurrences SET status = 'completed' WHERE session_id = ?1",
+                [session_id],
+            )
+            .map_err(|e| format!("complete scheduled plan: {e}"))?;
         }
         tx.commit().map_err(|e| format!("commit plan: {e}"))?;
         Ok(Some(self.load_plan_session(session_id)?))
@@ -534,8 +608,317 @@ impl Storage {
             params![now_ms, session_id],
         )
         .map_err(|e| format!("finish plan session: {e}"))?;
+        tx.execute(
+            "UPDATE plan_occurrences SET status = 'completed' WHERE session_id = ?1",
+            [session_id],
+        )
+        .map_err(|e| format!("complete scheduled plan: {e}"))?;
         tx.commit().map_err(|e| format!("commit plan: {e}"))?;
         Ok(true)
+    }
+
+    pub fn insert_plan_schedule(
+        &self,
+        sequence_path: &str,
+        name: &str,
+        time_minutes: i64,
+        start_date: &str,
+        end_date: &str,
+        every_days: i64,
+        weekdays_mask: i64,
+        created_ms: i64,
+        occurrences: &[(i64, i64)],
+    ) -> Result<PlanSchedule, String> {
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| format!("schedule transaction: {e}"))?;
+        tx.execute(
+            "INSERT INTO plan_schedules
+             (sequence_path, name, time_minutes, start_date, end_date,
+              every_days, weekdays_mask, enabled, created_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8)",
+            params![
+                sequence_path,
+                name,
+                time_minutes,
+                start_date,
+                end_date,
+                every_days,
+                weekdays_mask,
+                created_ms
+            ],
+        )
+        .map_err(|e| format!("insert schedule: {e}"))?;
+        let schedule_id = tx.last_insert_rowid();
+        for (start_ms, planned_seconds) in occurrences {
+            tx.execute(
+                "INSERT INTO plan_occurrences
+                 (schedule_id, sequence_path, name, scheduled_start_ms,
+                  planned_seconds, status)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'scheduled')",
+                params![schedule_id, sequence_path, name, start_ms, planned_seconds],
+            )
+            .map_err(|e| format!("insert occurrence: {e}"))?;
+        }
+        tx.commit()
+            .map_err(|e| format!("commit schedule: {e}"))?;
+        Ok(PlanSchedule {
+            id: schedule_id,
+            sequence_path: sequence_path.to_string(),
+            name: name.to_string(),
+            time_minutes,
+            start_date: start_date.to_string(),
+            end_date: end_date.to_string(),
+            every_days,
+            weekdays_mask,
+            enabled: true,
+            created_ms,
+        })
+    }
+
+    pub fn list_plan_schedules(&self) -> Result<Vec<PlanSchedule>, String> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT id, sequence_path, name, time_minutes, start_date,
+                        end_date, every_days, weekdays_mask, enabled, created_ms
+                 FROM plan_schedules ORDER BY start_date, time_minutes, id",
+            )
+            .map_err(|e| format!("query schedules: {e}"))?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(PlanSchedule {
+                    id: row.get(0)?,
+                    sequence_path: row.get(1)?,
+                    name: row.get(2)?,
+                    time_minutes: row.get(3)?,
+                    start_date: row.get(4)?,
+                    end_date: row.get(5)?,
+                    every_days: row.get(6)?,
+                    weekdays_mask: row.get(7)?,
+                    enabled: row.get::<_, i64>(8)? != 0,
+                    created_ms: row.get(9)?,
+                })
+            })
+            .map_err(|e| format!("query schedules: {e}"))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| format!("read schedules: {e}"))?);
+        }
+        Ok(out)
+    }
+
+    pub fn remove_plan_schedule(&self, id: i64) -> Result<bool, String> {
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| format!("schedule transaction: {e}"))?;
+        let exists: Option<i64> = tx
+            .query_row(
+                "SELECT id FROM plan_schedules WHERE id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("find schedule: {e}"))?;
+        if exists.is_none() {
+            return Ok(false);
+        }
+        tx.execute(
+            "DELETE FROM plan_occurrences
+             WHERE schedule_id = ?1 AND status IN ('scheduled', 'missed', 'notified')",
+            [id],
+        )
+        .map_err(|e| format!("delete schedule occurrences: {e}"))?;
+        tx.execute(
+            "UPDATE plan_occurrences SET schedule_id = NULL WHERE schedule_id = ?1",
+            [id],
+        )
+        .map_err(|e| format!("detach schedule occurrences: {e}"))?;
+        tx.execute("DELETE FROM plan_schedules WHERE id = ?1", [id])
+            .map_err(|e| format!("delete schedule: {e}"))?;
+        tx.commit()
+            .map_err(|e| format!("commit schedule removal: {e}"))?;
+        Ok(true)
+    }
+
+    pub fn plan_occurrence_spans(&self) -> Result<Vec<(i64, String, i64, i64)>, String> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT id, name, scheduled_start_ms, planned_seconds
+                 FROM plan_occurrences
+                 WHERE status IN ('scheduled', 'started', 'notified')
+                 ORDER BY scheduled_start_ms, id",
+            )
+            .map_err(|e| format!("query occurrences: {e}"))?;
+        let rows = stmt
+            .query_map([], |row| {
+                let planned = row.get::<_, i64>(3)?;
+                let start = row.get::<_, i64>(2)?;
+                Ok((row.get(0)?, row.get(1)?, start, start + planned * 1000))
+            })
+            .map_err(|e| format!("query occurrences: {e}"))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| format!("read occurrences: {e}"))?);
+        }
+        Ok(out)
+    }
+
+    pub fn occurrences_between(
+        &self,
+        from_ms: i64,
+        to_ms: i64,
+    ) -> Result<Vec<PlanOccurrence>, String> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT id, schedule_id, sequence_path, name, scheduled_start_ms,
+                        planned_seconds, status, notified_at_ms, session_id
+                 FROM plan_occurrences
+                 WHERE status = 'scheduled'
+                   AND scheduled_start_ms >= ?1 AND scheduled_start_ms < ?2
+                 ORDER BY scheduled_start_ms, id",
+            )
+            .map_err(|e| format!("query occurrences: {e}"))?;
+        let rows = stmt
+            .query_map(params![from_ms, to_ms], |row| {
+                Ok(PlanOccurrence {
+                    id: row.get(0)?,
+                    schedule_id: row.get(1)?,
+                    sequence_path: row.get(2)?,
+                    name: row.get(3)?,
+                    scheduled_start_ms: row.get(4)?,
+                    planned_seconds: row.get(5)?,
+                    status: row.get(6)?,
+                    notified_at_ms: row.get(7)?,
+                    session_id: row.get(8)?,
+                })
+            })
+            .map_err(|e| format!("query occurrences: {e}"))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| format!("read occurrences: {e}"))?);
+        }
+        Ok(out)
+    }
+
+    pub fn load_plan_occurrence(&self, id: i64) -> Result<Option<PlanOccurrence>, String> {
+        self.conn
+            .query_row(
+                "SELECT id, schedule_id, sequence_path, name, scheduled_start_ms,
+                        planned_seconds, status, notified_at_ms, session_id
+                 FROM plan_occurrences WHERE id = ?1",
+                [id],
+                |row| {
+                    Ok(PlanOccurrence {
+                        id: row.get(0)?,
+                        schedule_id: row.get(1)?,
+                        sequence_path: row.get(2)?,
+                        name: row.get(3)?,
+                        scheduled_start_ms: row.get(4)?,
+                        planned_seconds: row.get(5)?,
+                        status: row.get(6)?,
+                        notified_at_ms: row.get(7)?,
+                        session_id: row.get(8)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(|e| format!("load occurrence: {e}"))
+    }
+
+    pub fn mark_missed_occurrences(&self, before_ms: i64) -> Result<usize, String> {
+        self.conn
+            .execute(
+                "UPDATE plan_occurrences SET status = 'missed'
+                 WHERE status = 'scheduled' AND scheduled_start_ms < ?1",
+                [before_ms],
+            )
+            .map_err(|e| format!("mark missed occurrences: {e}"))
+    }
+
+    pub fn due_schedule_occurrences(
+        &self,
+        until_ms: i64,
+    ) -> Result<Vec<PlanOccurrence>, String> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT id, schedule_id, sequence_path, name, scheduled_start_ms,
+                        planned_seconds, status, notified_at_ms, session_id
+                 FROM plan_occurrences
+                 WHERE status = 'scheduled' AND notified_at_ms IS NULL
+                   AND scheduled_start_ms <= ?1
+                 ORDER BY scheduled_start_ms, id LIMIT 8",
+            )
+            .map_err(|e| format!("query due occurrences: {e}"))?;
+        let rows = stmt
+            .query_map([until_ms], |row| {
+                Ok(PlanOccurrence {
+                    id: row.get(0)?,
+                    schedule_id: row.get(1)?,
+                    sequence_path: row.get(2)?,
+                    name: row.get(3)?,
+                    scheduled_start_ms: row.get(4)?,
+                    planned_seconds: row.get(5)?,
+                    status: row.get(6)?,
+                    notified_at_ms: row.get(7)?,
+                    session_id: row.get(8)?,
+                })
+            })
+            .map_err(|e| format!("query due occurrences: {e}"))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| format!("read due occurrences: {e}"))?);
+        }
+        Ok(out)
+    }
+
+    pub fn mark_occurrence_notified(&self, id: i64, now_ms: i64) -> Result<(), String> {
+        self.conn
+            .execute(
+                "UPDATE plan_occurrences SET notified_at_ms = ?1 WHERE id = ?2",
+                params![now_ms, id],
+            )
+            .map_err(|e| format!("mark occurrence notified: {e}"))?;
+        Ok(())
+    }
+
+    pub fn plan_nav_neighbor(
+        &self,
+        time_ms: i64,
+        kind: &str,
+        id: i64,
+        direction: i64,
+    ) -> Result<Option<String>, String> {
+        let sql = if direction > 0 {
+            "SELECT kind, id FROM (
+                SELECT 'o' AS kind, id, scheduled_start_ms AS t
+                  FROM plan_occurrences WHERE status = 'scheduled'
+                UNION ALL
+                SELECT 's' AS kind, id, started_ms AS t FROM plan_sessions
+             ) WHERE (t > ?1 OR (t = ?1 AND (kind > ?2 OR (kind = ?2 AND id > ?3))))
+             ORDER BY t ASC, kind ASC, id ASC LIMIT 1"
+        } else {
+            "SELECT kind, id FROM (
+                SELECT 'o' AS kind, id, scheduled_start_ms AS t
+                  FROM plan_occurrences WHERE status = 'scheduled'
+                UNION ALL
+                SELECT 's' AS kind, id, started_ms AS t FROM plan_sessions
+             ) WHERE (t < ?1 OR (t = ?1 AND (kind < ?2 OR (kind = ?2 AND id < ?3))))
+             ORDER BY t DESC, kind DESC, id DESC LIMIT 1"
+        };
+        let found: Option<(String, i64)> = self
+            .conn
+            .query_row(sql, params![time_ms, kind, id], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .optional()
+            .map_err(|e| format!("plan neighbor: {e}"))?;
+        Ok(found.map(|(k, value)| format!("{k}:{value}")))
     }
 
     pub fn clear_events(&self) -> Result<(), String> {

@@ -108,6 +108,7 @@ struct PlanSessionView {
     started_ms: i64,
     ended_ms: Option<i64>,
     is_active: bool,
+    is_scheduled: bool,
     source_path: Option<String>,
     planned_seconds_total: f64,
     actual_seconds_total: f64,
@@ -146,9 +147,11 @@ pub struct PlanReportValue {
     now_ms: i64,
     active: Option<PlanSessionView>,
     sessions: Vec<PlanSessionView>,
+    occurrences: Vec<PlanSessionView>,
     selected: Option<PlanSessionView>,
-    prev_id: Option<i64>,
-    next_id: Option<i64>,
+    selected_key: Option<String>,
+    prev_key: Option<String>,
+    next_key: Option<String>,
 }
 
 fn block_view(
@@ -229,12 +232,53 @@ fn session_view(
         started_ms: session.started_ms,
         ended_ms: session.ended_ms,
         is_active: session.ended_ms.is_none(),
+        is_scheduled: false,
         source_path: session.source_path.clone(),
         planned_seconds_total,
         actual_seconds_total,
         focused_seconds_total,
         blocks: views,
     })
+}
+
+fn occurrence_view(occ: &crate::storage::PlanOccurrence) -> PlanSessionView {
+    let parsed = crate::schedule::plan_occurrence_blocks(&occ.sequence_path).unwrap_or_default();
+    let mut blocks = Vec::with_capacity(parsed.len());
+    let mut planned_total = 0i64;
+    for (index, (name, planned_seconds)) in parsed.iter().enumerate() {
+        planned_total += *planned_seconds;
+        blocks.push(PlanBlockView {
+            id: -(index as i64 + 1),
+            position: index as i64,
+            name: name.clone(),
+            status: "pending".into(),
+            planned_seconds: *planned_seconds as f64,
+            started_ms: None,
+            ended_ms: None,
+            actual_seconds: 0.0,
+            focused_seconds: 0.0,
+            afk_seconds: 0.0,
+            productivity_score: 0.0,
+            categories: Vec::new(),
+            apps: Vec::new(),
+        });
+    }
+    if planned_total <= 0 {
+        planned_total = occ.planned_seconds;
+    }
+    PlanSessionView {
+        id: occ.id,
+        name: occ.name.clone(),
+        started_ms: occ.scheduled_start_ms,
+        ended_ms: None,
+        is_active: false,
+        is_scheduled: true,
+        source_path: Some(occ.sequence_path.clone()),
+        planned_seconds_total: planned_total as f64,
+        actual_seconds_total: 0.0,
+        focused_seconds_total: 0.0,
+        blocks,
+    }
 }
 
 fn active_view(
@@ -269,6 +313,44 @@ pub fn start(
     let source = plan_path.display().to_string();
     let (session, blocks) =
         storage.start_plan_session(&plan.name, &plan.blocks, Some(&source), now_ms)?;
+    let view = session_view(cfg, storage, &session, &blocks, now_ms)?;
+    serde_json::to_string(&PlanStatusOut {
+        schema_version: SCHEMA_VERSION,
+        now_ms,
+        active: Some(view),
+        completed: None,
+    })
+    .map_err(|e| e.to_string())
+}
+
+pub fn start_occurrence(
+    storage: &Storage,
+    cfg: &Config,
+    occurrence_id: i64,
+    now_ms: i64,
+) -> Result<String, String> {
+    let occ = storage
+        .load_plan_occurrence(occurrence_id)?
+        .ok_or_else(|| "unknown scheduled plan".to_string())?;
+    if occ.status == "missed" {
+        return Err("scheduled plan was missed".into());
+    }
+    if occ.status != "scheduled" {
+        return Err(format!("scheduled plan is already {}", occ.status));
+    }
+    let today = crate::schedule::local_today_start_ms(now_ms);
+    if occ.scheduled_start_ms < today {
+        storage.mark_missed_occurrences(today)?;
+        return Err("scheduled plan was missed".into());
+    }
+    let plan = read_plan(Path::new(&occ.sequence_path))?;
+    let (session, blocks) = storage.start_plan_session_with_occurrence(
+        &occ.name,
+        &plan.blocks,
+        Some(&occ.sequence_path),
+        now_ms,
+        Some(occ.id),
+    )?;
     let view = session_view(cfg, storage, &session, &blocks, now_ms)?;
     serde_json::to_string(&PlanStatusOut {
         schema_version: SCHEMA_VERSION,
@@ -336,42 +418,95 @@ pub fn review_json(
     .map_err(|e| e.to_string())
 }
 
+fn parse_plan_key(key: &str) -> Option<(&str, i64)> {
+    let (kind, raw_id) = key.trim().split_once(':')?;
+    let id = raw_id.parse::<i64>().ok()?;
+    if kind == "s" || kind == "o" {
+        Some((kind, id))
+    } else {
+        None
+    }
+}
+
 pub fn report_value(
     storage: &Storage,
     cfg: &Config,
     from_ms: i64,
     to_ms: i64,
-    selected_id: Option<i64>,
+    selected_key: Option<&str>,
     now_ms: i64,
 ) -> Result<PlanReportValue, String> {
     let active = active_view(cfg, storage, now_ms)?;
-    let mut pairs = storage.plan_sessions_between(from_ms, to_ms)?;
+    let pairs = storage.plan_sessions_between(from_ms, to_ms)?;
     let mut sessions = Vec::new();
     for (session, blocks) in &pairs {
         sessions.push(session_view(cfg, storage, session, blocks, now_ms)?);
     }
-    let selected_pair = match selected_id.and_then(|id| {
-        storage.load_plan_session(id).ok()
-    }) {
-        Some(pair) => Some(pair),
-        None => pairs.pop(),
-    };
-    let (selected, prev_id, next_id) = match selected_pair {
-        Some((session, blocks)) => {
-            let view = session_view(cfg, storage, &session, &blocks, now_ms)?;
-            let (prev, next) = storage.plan_session_neighbors(&session)?;
-            (Some(view), prev, next)
+    let occurrence_rows = storage.occurrences_between(from_ms, to_ms)?;
+    let mut occurrences = Vec::new();
+    for occ in &occurrence_rows {
+        occurrences.push(occurrence_view(occ));
+    }
+    let mut selected: Option<PlanSessionView> = None;
+    let mut chosen_key: Option<String> = None;
+    if let Some(key) = selected_key.and_then(parse_plan_key) {
+        match key.0 {
+            "s" => {
+                if let Ok((session, blocks)) = storage.load_plan_session(key.1) {
+                    selected = Some(session_view(cfg, storage, &session, &blocks, now_ms)?);
+                    chosen_key = Some(format!("s:{}", session.id));
+                }
+            }
+            "o" => {
+                if let Some(occ) = storage.load_plan_occurrence(key.1)? {
+                    if occ.status == "scheduled" {
+                        selected = Some(occurrence_view(&occ));
+                        chosen_key = Some(format!("o:{}", occ.id));
+                    }
+                }
+            }
+            _ => {}
         }
-        None => (None, None, None),
-    };
+    }
+    if chosen_key.is_none() {
+        if let Some((session, blocks)) = pairs.last() {
+            selected = Some(session_view(cfg, storage, session, blocks, now_ms)?);
+            chosen_key = Some(format!("s:{}", session.id));
+        } else if let Some(occ) = occurrence_rows.last() {
+            selected = Some(occurrence_view(occ));
+            chosen_key = Some(format!("o:{}", occ.id));
+        }
+    }
+    let mut prev_key = None;
+    let mut next_key = None;
+    if let Some(key) = chosen_key.as_deref().and_then(parse_plan_key) {
+        let time_ms = match key.0 {
+            "s" => storage
+                .load_plan_session(key.1)
+                .ok()
+                .map(|(s, _)| s.started_ms),
+            "o" => storage
+                .load_plan_occurrence(key.1)
+                .ok()
+                .flatten()
+                .map(|o| o.scheduled_start_ms),
+            _ => None,
+        };
+        if let Some(time_ms) = time_ms {
+            prev_key = storage.plan_nav_neighbor(time_ms, key.0, key.1, -1)?;
+            next_key = storage.plan_nav_neighbor(time_ms, key.0, key.1, 1)?;
+        }
+    }
     Ok(PlanReportValue {
         schema_version: SCHEMA_VERSION,
         now_ms,
         active,
         sessions,
+        occurrences,
         selected,
-        prev_id,
-        next_id,
+        selected_key: chosen_key,
+        prev_key,
+        next_key,
     })
 }
 
@@ -589,20 +724,34 @@ duration = 1.5
         assert!(storage.active_plan_session().unwrap().is_none());
         assert!(!storage.stop_plan_session(t0 + 970_000).unwrap());
 
-        let morning =
-            report_value(&storage, &cfg, t0 - 1000, t0 + 1_000_000, Some(session.id), t0 + 970_000)
-                .unwrap();
+        let morning_key = format!("s:{}", session.id);
+        let evening_key = format!("s:{}", planned.0.id);
+        let morning = report_value(
+            &storage,
+            &cfg,
+            t0 - 1000,
+            t0 + 1_000_000,
+            Some(&morning_key),
+            t0 + 970_000,
+        )
+        .unwrap();
         assert_eq!(morning.selected.as_ref().unwrap().name, "Morning");
-        assert_eq!(morning.prev_id, None);
-        assert_eq!(morning.next_id, Some(planned.0.id));
+        assert_eq!(morning.prev_key, None);
+        assert_eq!(morning.next_key, Some(evening_key.clone()));
         assert_eq!(morning.sessions.len(), 2);
 
-        let evening =
-            report_value(&storage, &cfg, t0 - 1000, t0 + 1_000_000, Some(planned.0.id), t0 + 970_000)
-                .unwrap();
+        let evening = report_value(
+            &storage,
+            &cfg,
+            t0 - 1000,
+            t0 + 1_000_000,
+            Some(&evening_key),
+            t0 + 970_000,
+        )
+        .unwrap();
         assert_eq!(evening.selected.as_ref().unwrap().name, "Evening");
-        assert_eq!(evening.prev_id, Some(session.id));
-        assert_eq!(evening.next_id, None);
+        assert_eq!(evening.prev_key, Some(morning_key));
+        assert_eq!(evening.next_key, None);
         let _ = std::fs::remove_file(path);
     }
 
@@ -617,6 +766,7 @@ duration = 1.5
             started_ms: 0,
             ended_ms: None,
             source_path: None,
+            occurrence_id: None,
         };
         let block = PlanBlock {
             id: 7,

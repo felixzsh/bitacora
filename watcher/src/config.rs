@@ -28,6 +28,7 @@ pub struct PlanConfig {
     pub notifications: bool,
     pub notify_before_minutes: u32,
     pub notify_after_every_minutes: u32,
+    pub notify_before_schedule_minutes: u32,
 }
 
 impl Default for PlanConfig {
@@ -36,6 +37,7 @@ impl Default for PlanConfig {
             notifications: true,
             notify_before_minutes: 5,
             notify_after_every_minutes: 5,
+            notify_before_schedule_minutes: 5,
         }
     }
 }
@@ -119,6 +121,7 @@ fn categories_from_toml(
 fn normalize_plan(mut plan: PlanConfig) -> PlanConfig {
     plan.notify_before_minutes = plan.notify_before_minutes.min(1440);
     plan.notify_after_every_minutes = plan.notify_after_every_minutes.clamp(1, 1440);
+    plan.notify_before_schedule_minutes = plan.notify_before_schedule_minutes.min(1440);
     plan
 }
 

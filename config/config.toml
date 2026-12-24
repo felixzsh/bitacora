@@ -21,6 +21,8 @@ notifications = true
 notify_before_minutes = 5
 # Overtime reminder interval (minutes) after reaching the planned duration.
 notify_after_every_minutes = 5
+# Minutes before a scheduled plan starts to notify you.
+notify_before_schedule_minutes = 5
 
 # Categories
 # ----------
