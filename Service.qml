@@ -50,7 +50,7 @@ Item {
     property string anchor: ""
     property double selectionStartMs: -1
     property double selectionEndMs: -1
-    property int planSessionId: -1
+    property string planKey: ""
     property bool pendingRefresh: false
 
     property var report: null
@@ -95,17 +95,17 @@ Item {
         root.selectionStartMs = -1
         root.selectionEndMs = -1
         if (next === "plan")
-            root.planSessionId = -1
+            root.planKey = ""
         root.refresh()
     }
 
-    function planSelect(sessionId) {
-        var id = Number(sessionId)
-        if (!(id > 0) || root.view !== "plan")
+    function planSelectKey(key) {
+        var nextKey = String(key || "")
+        if (nextKey === "" || root.view !== "plan")
             return
-        if (root.planSessionId === id)
+        if (root.planKey === nextKey)
             return
-        root.planSessionId = id
+        root.planKey = nextKey
         root.selectionStartMs = -1
         root.selectionEndMs = -1
         root.refresh()
@@ -117,10 +117,10 @@ Item {
         var plan = report && report.plan ? report.plan : null
         var selected = plan && plan.selected ? plan.selected : null
         if (!selected) {
-            root.planSessionId = -1
+            root.planKey = ""
             return
         }
-        root.planSessionId = Number(selected.id || -1)
+        root.planKey = String(plan.selected_key || "")
         if (selected.started_ms) {
             var d = new Date(Number(selected.started_ms))
             if (!isNaN(d.getTime())) {
@@ -276,8 +276,8 @@ Item {
         // otherwise the watcher binary asks ActivityWatch. Extra arguments
         // carry the selected chart bar interval.
         var extra = []
-        if (root.view === "plan" && root.planSessionId > 0)
-            extra.push("--plan-session", String(root.planSessionId))
+        if (root.view === "plan" && root.planKey !== "")
+            extra.push("--plan-key", root.planKey)
         if (root.selectionStartMs >= 0
                 && root.selectionEndMs > root.selectionStartMs) {
             extra = extra.concat([

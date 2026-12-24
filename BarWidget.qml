@@ -102,6 +102,8 @@ BarWidget {
         ? root.report.plan : null
     readonly property var planSessions: root.plan && root.plan.sessions
         ? root.plan.sessions : []
+    readonly property var planOccurrences: root.plan && root.plan.occurrences
+        ? root.plan.occurrences : []
     readonly property var planActive: root.plan && root.plan.active
         ? root.plan.active : null
     readonly property var planSelected: root.plan && root.plan.selected
@@ -110,9 +112,12 @@ BarWidget {
         root.planSelected && root.planSelected.blocks
             ? root.planSelected.blocks : []
     readonly property bool planDayHasPlan: root.currentSource === null
-        && root.planSessions.length > 0
-    readonly property var planPrevId: root.plan ? root.plan.prev_id : null
-    readonly property var planNextId: root.plan ? root.plan.next_id : null
+        && (root.planSessions.length > 0
+            || root.planOccurrences.length > 0)
+    readonly property string planPrevKey: root.plan
+        && root.plan.prev_key ? String(root.plan.prev_key) : ""
+    readonly property string planNextKey: root.plan
+        && root.plan.next_key ? String(root.plan.next_key) : ""
     readonly property var planBlock: {
         if (!root.planActive || !root.planActive.blocks)
             return null
@@ -881,8 +886,8 @@ BarWidget {
 
     function chartCanShift(delta) {
         if (root.activeChartMode === "plan") {
-            var id = delta < 0 ? root.planPrevId : root.planNextId
-            return id !== null && id !== undefined
+            var key = delta < 0 ? root.planPrevKey : root.planNextKey
+            return key !== ""
         }
         return true
     }
@@ -891,9 +896,9 @@ BarWidget {
         if (!root.service)
             return
         if (root.activeChartMode === "plan") {
-            var id = delta < 0 ? root.planPrevId : root.planNextId
-            if (id !== null && id !== undefined)
-                root.service.planSelect(Number(id))
+            var key = delta < 0 ? root.planPrevKey : root.planNextKey
+            if (key !== "")
+                root.service.planSelectKey(key)
             return
         }
         root.service.shiftPeriod(delta)
@@ -993,9 +998,14 @@ BarWidget {
     function planBlockTooltipText(block) {
         if (!block)
             return ""
+        var name = Format.safeText(block.name || "", 80)
         var planned = root.fmtDuration(Number(block.planned_seconds) || 0)
+        if (root.planSelected && root.planSelected.is_scheduled === true
+                && String(block.status || "") === "pending") {
+            return name + "\n" + strings.t("plan.planned").arg(planned)
+        }
         var actual = root.fmtDuration(Number(block.actual_seconds) || 0)
-        return Format.safeText(block.name || "", 80) + "\n"
+        return name + "\n"
             + strings.t("plan.plannedActual").arg(planned).arg(actual)
     }
 

@@ -100,13 +100,49 @@ active plan name, the current block with its elapsed and remaining (or
 overtime in red) time, and the total focused time today. The hover tooltip
 shows the plan, current block and total today.
 
+### Scheduled plans (reuse a sequence)
+
+Sequences are plain TOML files, reusable like templates. Put them in
+`~/.config/focustime/sequences/<name>.toml` (the plan format above;
+`--sequence workday` resolves there, or pass a path). Schedules live in SQLite
+and bind a sequence to a local time and date range:
+
+```bash
+# once, on one date at 09:00
+focustime plan schedule --sequence workday --time 09:00 \
+  --from-date 2026-12-24
+
+# every weekday from January to June at 09:00
+focustime plan schedule --sequence workday --time 09:00 \
+  --from-date 2027-01-05 --to-date 2027-06-30 \
+  --weekdays mon,tue,wed,thu,fri
+
+# arbitrary range, every 2 days
+focustime plan schedule --sequence workday --time 08:30 \
+  --from-date 2027-03-01 --to-date 2027-03-31 --every-days 2
+
+focustime plan schedules               # JSON list of schedules
+focustime plan occurrences [--from TIME] [--to TIME]  # pending scheduled instances
+focustime plan unschedule 1            # remove schedule 1 (pending instances too)
+focustime plan start --occurrence 12   # start a pending instance (used by notifications)
+```
+
+All schedule commands print JSON with `schema_version: 1` so agents can drive
+them. Creating a schedule rejects overlapping occurrences (same sequence or
+other schedules, comparing `[start, start + planned total]`) and prints the
+conflicting plan/time. Occurrences stay `scheduled` even after their start
+time passes during the same day; they become `missed` only once that local
+day is over without confirming. When a scheduled plan is about to start, the
+watcher sends a notification with a **Start** action; it never auto-starts.
+
 In the panel, **Plan** in the chart selector is enabled when the anchor day
-has a plan session. Each bar is one block of the shown session: its height is
-actual time, colored by category, with a bright line marking the planned
-time (and a faint outline) so you can see finished early or overtime at a
-glance. Pending blocks appear only as planned outlines. The arrows move
-between recorded plan sessions in time, and **Next** appears beside the chart
-for the active session.
+has a plan session or a scheduled occurrence. Each bar is one block of the
+shown plan: its height is actual time, colored by category, with a bright
+line marking the planned time (and a faint outline) so you can see finished
+early or overtime at a glance. Future scheduled occurrences appear as
+planned outlines only. The arrows move chronologically between recorded plan
+sessions and future scheduled occurrences (same day or skipping days), and
+**Next** appears beside the chart for the active session.
 
 ## CLI / agent queries
 

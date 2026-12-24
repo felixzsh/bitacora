@@ -16,6 +16,7 @@
   "widget.blockOvertime": "%1 · %2 elapsed · +%3 over",
   "panel.plan": "Plan",
   "panel.planNext": "Next",
+  "plan.planned": "Planned %1",
   "plan.plannedActual": "Planned %1 · Actual %2",
   "panel.categories": "Categories",
   "panel.apps": "Apps",
