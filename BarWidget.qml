@@ -799,18 +799,89 @@ BarWidget {
                 / root.planChartMax)
     }
 
-    function planBlockTooltipText(block) {
+    function formatClockTime(ms) {
+        var d = new Date(Number(ms) || 0)
+        if (isNaN(d.getTime()))
+            return ""
+        function pad(v) { return (v < 10 ? "0" : "") + v }
+        return pad(d.getHours()) + ":" + pad(d.getMinutes())
+    }
+
+    function planBlockStartMs(index) {
+        var blocks = root.planSelectedBlocks || []
+        if (index < 0 || index >= blocks.length)
+            return -1
+        var block = blocks[index] || {}
+        var actualStart = Number(block.started_ms || 0)
+        if (actualStart > 0)
+            return actualStart
+        if (root.planSelected && root.planSelected.is_scheduled === true) {
+            var scheduled = Number(root.planSelected.started_ms || 0)
+            if (!(scheduled > 0))
+                return -1
+            var acc = scheduled
+            for (var i = 0; i < index; ++i)
+                acc += Number((blocks[i] || {}).planned_seconds || 0)
+                    * 1000
+            return acc
+        }
+        for (var j = index - 1; j >= 0; --j) {
+            var prev = blocks[j] || {}
+            var prevStart = Number(prev.started_ms || 0)
+            if (!(prevStart > 0))
+                continue
+            var start
+            if (String(prev.status || "") === "active") {
+                var plannedEnd = prevStart
+                    + Number(prev.planned_seconds || 0) * 1000
+                start = Math.max(plannedEnd, root.clockMs)
+            } else if (Number(prev.ended_ms || 0) > 0) {
+                start = Number(prev.ended_ms)
+            } else {
+                start = prevStart
+                    + Number(prev.planned_seconds || 0) * 1000
+            }
+            for (var k = j + 1; k < index; ++k)
+                start += Number((blocks[k] || {}).planned_seconds || 0)
+                    * 1000
+            return start
+        }
+        var base = Number(root.planSelected
+            && root.planSelected.started_ms || 0)
+        if (!(base > 0))
+            return -1
+        for (var m = 0; m < index; ++m)
+            base += Number((blocks[m] || {}).planned_seconds || 0) * 1000
+        return base
+    }
+
+    function planBlockStartLabel(index) {
+        var start = root.planBlockStartMs(index)
+        if (!(start > 0))
+            return ""
+        var block = root.planSelectedBlocks[index] || {}
+        var hasActual = Number(block.started_ms || 0) > 0
+        return strings.t(hasActual ? "plan.blockStarted" : "plan.blockStarts")
+            .arg(root.formatClockTime(start))
+    }
+
+    function planBlockTooltipText(block, index) {
         if (!block)
             return ""
-        var name = Format.safeText(block.name || "", 80)
+        var lines = [Format.safeText(block.name || "", 80)]
+        var startLine = root.planBlockStartLabel(index)
+        if (startLine !== "")
+            lines.push(startLine)
         var planned = root.fmtDuration(Number(block.planned_seconds) || 0)
         if (root.planSelected && root.planSelected.is_scheduled === true
                 && String(block.status || "") === "pending") {
-            return name + "\n" + strings.t("plan.planned").arg(planned)
+            lines.push(strings.t("plan.planned").arg(planned))
+            return lines.join("\n")
         }
         var actual = root.fmtDuration(Number(block.actual_seconds) || 0)
-        return name + "\n"
-            + strings.t("plan.plannedActual").arg(planned).arg(actual)
+        lines.push(strings.t("plan.plannedActual")
+            .arg(planned).arg(actual))
+        return lines.join("\n")
     }
 
     function planSegmentTooltipText(block, index, segmentIndex) {
@@ -818,13 +889,16 @@ BarWidget {
         var seg = stack && stack.segments
             ? stack.segments[segmentIndex] : null
         if (!block || !seg)
-            return root.planBlockTooltipText(block)
+            return root.planBlockTooltipText(block, index)
         var focused = Number(block.focused_seconds) || 0
         if (focused <= 0)
             focused = Number(block.actual_seconds) || 0
         var pct = focused > 0
             ? Math.round(seg.seconds / focused * 100) : 0
         var lines = [Format.safeText(block.name || "", 80)]
+        var startLine = root.planBlockStartLabel(index)
+        if (startLine !== "")
+            lines.push(startLine)
         lines.push(strings.t("plan.plannedActual")
             .arg(root.fmtDuration(Number(block.planned_seconds) || 0))
             .arg(root.fmtDuration(Number(block.actual_seconds) || 0)))
@@ -2102,7 +2176,8 @@ BarWidget {
                                             chartArea.hoveredIndex,
                                             chartArea.hoveredSegment)
                                         : root.planBlockTooltipText(
-                                            chartArea.hoveredBar))
+                                            chartArea.hoveredBar,
+                                            chartArea.hoveredIndex))
                                     : (chartArea.hoveredSegment >= 0
                                         ? root.chartSegmentTooltipText(
                                             chartArea.hoveredBar,

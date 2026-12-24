@@ -139,8 +139,10 @@ In the panel, **Plan** in the chart selector is enabled when the anchor day
 has a plan session or a scheduled occurrence. Each bar is one block of the
 shown plan: its height is actual time, colored by category, with a bright
 line marking the planned time (and a faint outline) so you can see finished
-early or overtime at a glance. Future scheduled occurrences appear as
-planned outlines only. The arrows move chronologically between recorded plan
+early or overtime at a glance. Block tooltips show when each block started (or
+is expected to start; pending blocks in an active plan follow the actual finish
+times of previous blocks). Future scheduled occurrences appear as planned
+outlines only. The arrows move chronologically between recorded plan
 sessions and future scheduled occurrences (same day or skipping days), and
 **Next** appears beside the chart for the active session. The session title in the
 header includes its start date and time, and scrolls like a marquee when it is
