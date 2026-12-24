@@ -61,6 +61,24 @@ specific buckets.
   the yesterday comparison turns green
   with `+` when today is higher and red with `-` when lower.
 
+## CLI / agent queries
+
+`focustime` exposes JSON commands for agents and scripts (no server or port):
+
+```bash
+focustime status                       # current window, category, AFK, DB, watcher freshness
+focustime summary --from YYYY-MM-DD --to YYYY-MM-DD [--by app|title|category]
+focustime events [--from TIME] [--to TIME] [--type window|afk|all] \
+  [--app TEXT] [--category ID] [--limit N]
+focustime categories                   # active categories and their source
+focustime report [--from TIME] [--to TIME]   # full panel report (today/week/chart)
+```
+
+Time bounds accept unix milliseconds, `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`
+(local time; `--to` is exclusive, defaults are start of today and now). Each
+command prints JSON with `schema_version: 1`, timestamps in ms and seconds as
+`*_seconds`.
+
 ## Configuration
 
 `~/.config/focustime/config.toml` holds general settings; restart

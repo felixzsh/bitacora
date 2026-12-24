@@ -717,7 +717,7 @@ fn local_day_bounds(ts_ms: i64, fallback_date: NaiveDate) -> (NaiveDate, i64, i6
     (date, start, end)
 }
 
-fn build_selection(
+pub(crate) fn build_selection(
     cfg: &Config,
     now: DateTime<Utc>,
     sel_start: i64,

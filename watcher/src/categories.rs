@@ -294,6 +294,15 @@ fn inherited_score(name: &[String], own_scores: &HashMap<String, f64>) -> Option
     None
 }
 
+#[derive(Debug, Clone)]
+pub struct CategoryView {
+    pub id: String,
+    pub label: String,
+    pub color: String,
+    pub score: f64,
+    pub ignore: bool,
+}
+
 impl Categories {
     /// Placeholder used before the report loads ActivityWatch settings.
     pub fn empty() -> Self {
@@ -469,6 +478,19 @@ impl Categories {
 
     pub fn fallback_info(&self) -> (&str, &str, &str) {
         (&self.fallback.id, &self.fallback.label, &self.fallback.color)
+    }
+
+    pub fn views(&self) -> Vec<CategoryView> {
+        self.list
+            .iter()
+            .map(|c| CategoryView {
+                id: c.id.clone(),
+                label: c.label.clone(),
+                color: c.color.clone(),
+                score: c.score,
+                ignore: c.ignore,
+            })
+            .collect()
     }
 
     pub fn score(&self, idx: usize) -> f64 {

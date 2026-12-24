@@ -156,6 +156,76 @@ impl Storage {
         Ok(events)
     }
 
+    pub fn latest_window_event(&self) -> Result<Option<Event>, String> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT id, start_ms, end_ms, app, title FROM window_events
+                 ORDER BY end_ms DESC, start_ms DESC LIMIT 1",
+                [],
+                |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, i64>(2)?,
+                        row.get::<_, String>(3)?,
+                        row.get::<_, String>(4)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(|e| format!("latest window_event: {e}"))?;
+        let Some((id, start, end, app, title)) = row else {
+            return Ok(None);
+        };
+        let Some(ts) = DateTime::<Utc>::from_timestamp_millis(start) else {
+            return Ok(None);
+        };
+        let mut data = Map::new();
+        data.insert("app".into(), Value::String(app));
+        data.insert("title".into(), Value::String(title));
+        Ok(Some(Event {
+            id: Some(id),
+            timestamp: ts,
+            duration: (end.max(start) - start) as f64 / 1000.0,
+            data,
+        }))
+    }
+
+    pub fn latest_afk_event(&self) -> Result<Option<Event>, String> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT id, start_ms, end_ms, status FROM afk_events
+                 ORDER BY end_ms DESC, start_ms DESC LIMIT 1",
+                [],
+                |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, i64>(2)?,
+                        row.get::<_, String>(3)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(|e| format!("latest afk_event: {e}"))?;
+        let Some((id, start, end, status)) = row else {
+            return Ok(None);
+        };
+        let Some(ts) = DateTime::<Utc>::from_timestamp_millis(start) else {
+            return Ok(None);
+        };
+        let mut data = Map::new();
+        data.insert("status".into(), Value::String(status));
+        Ok(Some(Event {
+            id: Some(id),
+            timestamp: ts,
+            duration: (end.max(start) - start) as f64 / 1000.0,
+            data,
+        }))
+    }
+
     pub fn clear_events(&self) -> Result<(), String> {
         self.conn
             .execute_batch("DELETE FROM window_events; DELETE FROM afk_events;")

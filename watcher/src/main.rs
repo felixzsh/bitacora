@@ -1,3 +1,4 @@
+mod api;
 mod aw;
 mod categories;
 mod config;
@@ -47,6 +48,13 @@ struct Opts {
     afk_bucket: Option<String>,
     replace: bool,
     no_categories: bool,
+    from: Option<String>,
+    to: Option<String>,
+    by: Option<String>,
+    kind: Option<String>,
+    app: Option<String>,
+    category: Option<String>,
+    limit: Option<usize>,
 }
 
 fn help() -> &'static str {
@@ -56,7 +64,14 @@ fn help() -> &'static str {
        focustime watch  [--config PATH]\n\
        focustime report [--config PATH]\n\
          [--view day|week|month] [--anchor YYYY-MM-DD]\n\
-         [--select-start-ms MS --select-end-ms MS]\n\
+         [--select-start-ms MS --select-end-ms MS] [--from TIME --to TIME]\n\
+       focustime status [--config PATH]\n\
+       focustime summary [--config PATH] [--from TIME] [--to TIME]\n\
+         [--by app|title|category]\n\
+       focustime events [--config PATH] [--from TIME] [--to TIME]\n\
+         [--type window|afk|all] [--app TEXT] [--category ID]\n\
+         [--limit N]\n\
+       focustime categories [--config PATH]\n\
        focustime migrate [--config PATH] [--from-db PATH] [--server URL]\n\
          [--window-bucket NAME] [--afk-bucket NAME] [--replace]\n\
          [--no-categories]\n\
@@ -64,12 +79,24 @@ fn help() -> &'static str {
      \n\
      Commands:\n\
        watch        Track the active Hyprland window and idle state into SQLite\n\
-       report       Print a JSON summary of today and the last 7 days\n\
+       report       Full JSON report for the panel (today, week, chart, range)\n\
+       status       Current window, category, AFK, DB path and watcher freshness\n\
+       summary      Aggregated stats for any time range (JSON)\n\
+       events       Window/AFK events for any time range, classified (JSON)\n\
+       categories   Active categories and their source (JSON)\n\
        migrate      Import window/AFK events and categories from ActivityWatch\n\
        version      Print the focustime version\n\
      \n\
      Options:\n\
        --config PATH   TOML config (default ~/.config/focustime/config.toml)\n\
+       --from TIME, --to TIME\n\
+                       Range bounds: unix ms, YYYY-MM-DD or YYYY-MM-DDTHH:MM\n\
+                       (defaults: start of today and now; --to is exclusive)\n\
+       --by DIM        For summary: app, title or category\n\
+       --type KIND     For events: window, afk or all (default all)\n\
+       --app TEXT      For events: only window events whose app contains TEXT\n\
+       --category ID   For events: only window events in ID (or its children)\n\
+       --limit N       For events: max entries per stream (default 1000, 0=all)\n\
        --from-db PATH  ActivityWatch SQLite database to migrate from\n\
                        (aw-server-rust sqlite.db or aw-server peewee db)\n\
        --server URL    ActivityWatch server to migrate from\n\
@@ -102,6 +129,13 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
     let mut afk_bucket = None;
     let mut replace = false;
     let mut no_categories = false;
+    let mut from = None;
+    let mut to = None;
+    let mut by = None;
+    let mut kind = None;
+    let mut app = None;
+    let mut category = None;
+    let mut limit = None;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -143,6 +177,59 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
             }
             "--replace" => replace = true,
             "--no-categories" => no_categories = true,
+            "--from" => {
+                i += 1;
+                if i >= args.len() {
+                    return Err("--from requires a time".into());
+                }
+                from = Some(args[i].clone());
+            }
+            "--to" => {
+                i += 1;
+                if i >= args.len() {
+                    return Err("--to requires a time".into());
+                }
+                to = Some(args[i].clone());
+            }
+            "--by" => {
+                i += 1;
+                if i >= args.len() {
+                    return Err("--by requires app, title or category".into());
+                }
+                by = Some(args[i].clone());
+            }
+            "--type" => {
+                i += 1;
+                if i >= args.len() {
+                    return Err("--type requires window, afk or all".into());
+                }
+                kind = Some(args[i].clone());
+            }
+            "--app" => {
+                i += 1;
+                if i >= args.len() {
+                    return Err("--app requires text".into());
+                }
+                app = Some(args[i].clone());
+            }
+            "--category" => {
+                i += 1;
+                if i >= args.len() {
+                    return Err("--category requires an id".into());
+                }
+                category = Some(args[i].clone());
+            }
+            "--limit" => {
+                i += 1;
+                if i >= args.len() {
+                    return Err("--limit requires a number".into());
+                }
+                limit = Some(
+                    args[i]
+                        .parse::<usize>()
+                        .map_err(|_| "invalid --limit".to_string())?,
+                );
+            }
             "--view" => {
                 i += 1;
                 if i >= args.len() {
@@ -194,6 +281,31 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
             arg if arg.starts_with("--afk-bucket=") => {
                 afk_bucket = Some(arg["--afk-bucket=".len()..].to_string());
             }
+            arg if arg.starts_with("--from=") => {
+                from = Some(arg["--from=".len()..].to_string());
+            }
+            arg if arg.starts_with("--to=") => {
+                to = Some(arg["--to=".len()..].to_string());
+            }
+            arg if arg.starts_with("--by=") => {
+                by = Some(arg["--by=".len()..].to_string());
+            }
+            arg if arg.starts_with("--type=") => {
+                kind = Some(arg["--type=".len()..].to_string());
+            }
+            arg if arg.starts_with("--app=") => {
+                app = Some(arg["--app=".len()..].to_string());
+            }
+            arg if arg.starts_with("--category=") => {
+                category = Some(arg["--category=".len()..].to_string());
+            }
+            arg if arg.starts_with("--limit=") => {
+                limit = Some(
+                    arg["--limit=".len()..]
+                        .parse::<usize>()
+                        .map_err(|_| "invalid --limit".to_string())?,
+                );
+            }
             arg if arg.starts_with("--view=") => {
                 view = Some(arg["--view=".len()..].to_string());
             }
@@ -243,6 +355,13 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
         afk_bucket,
         replace,
         no_categories,
+        from,
+        to,
+        by,
+        kind,
+        app,
+        category,
+        limit,
     })
 }
 
@@ -427,16 +546,21 @@ fn run_watch(opts: &Opts) -> Result<(), String> {
     Ok(())
 }
 
-fn run_report(opts: &Opts) -> Result<(), String> {
+fn load_query_config(opts: &Opts) -> Result<(Config, PathBuf), String> {
     let mut cfg = load_config(opts)?;
-    if !cfg.categories_configured {
-        cfg.categories = categories::Categories::from_settings(&serde_json::json!({}))?;
-    }
+    api::ensure_categories(&mut cfg)?;
+    Ok((cfg, config_path(opts)))
+}
+
+fn run_report(opts: &Opts) -> Result<(), String> {
+    let (cfg, _) = load_query_config(opts)?;
     let db_path = storage::default_db_path();
     let storage = Storage::open(&db_path)?;
     let host = hostname();
     let now = Utc::now();
+    let now_ms = now.timestamp_millis();
     let start = report::range_start(now);
+    let start_ms = start.timestamp_millis();
     let view = match opts.view.as_deref().map(str::trim) {
         None | Some("") => report::View::Day,
         Some(value) => report::View::parse(value)
@@ -449,34 +573,42 @@ fn run_report(opts: &Opts) -> Result<(), String> {
             .map_err(|e| format!("invalid --anchor '{value}': {e}"))?,
     };
 
-    let start_ms = start.timestamp_millis();
-    let now_ms = now.timestamp_millis();
-    let window_events = storage.window_events(start_ms, now_ms)?;
-    let afk_events = storage.afk_events(start_ms, now_ms)?;
-    let (chart_start, chart_end) = report::chart_range(view, anchor);
-    let reuse = chart_start.timestamp_millis() >= start_ms || chart_start > now;
-    let extra_chart = if !reuse {
-        let cs = chart_start.timestamp_millis();
-        let ce = chart_end.min(now).timestamp_millis();
-        Some((
-            storage.window_events(cs, ce)?,
-            storage.afk_events(cs, ce)?,
-        ))
+    let from_to_requested = opts.from.is_some() || opts.to.is_some();
+    let select_requested = opts.select_start_ms.is_some() || opts.select_end_ms.is_some();
+    if from_to_requested && select_requested {
+        return Err(
+            "--from/--to cannot be combined with --select-start-ms/--select-end-ms".into(),
+        );
+    }
+    let selection = if from_to_requested {
+        Some(api::resolve_range(
+            opts.from.as_deref(),
+            opts.to.as_deref(),
+            now_ms,
+        )?)
     } else {
-        None
-    };
-    let (chart_window, chart_afk) = match &extra_chart {
-        Some((w, a)) => (w.as_slice(), a.as_slice()),
-        None => (window_events.as_slice(), afk_events.as_slice()),
-    };
-    let selection = match (opts.select_start_ms, opts.select_end_ms) {
-        (None, None) => None,
-        (Some(s), Some(e)) if e > s => Some((s, e)),
-        (Some(_), Some(_)) => {
-            return Err("--select-end-ms must be greater than --select-start-ms".into())
+        match (opts.select_start_ms, opts.select_end_ms) {
+            (None, None) => None,
+            (Some(s), Some(e)) if e > s => Some((s, e)),
+            (Some(_), Some(_)) => {
+                return Err("--select-end-ms must be greater than --select-start-ms".into())
+            }
+            _ => {
+                return Err(
+                    "--select-start-ms and --select-end-ms must be used together".into(),
+                )
+            }
         }
-        _ => return Err("--select-start-ms and --select-end-ms must be used together".into()),
     };
+    let (chart_start, chart_end) = report::chart_range(view, anchor);
+    let mut query_start = start_ms.min(chart_start.timestamp_millis());
+    let mut query_end = now_ms.max(chart_end.min(now).timestamp_millis());
+    if let Some((s, e)) = selection {
+        query_start = query_start.min(s);
+        query_end = query_end.max(e);
+    }
+    let window_events = storage.window_events(query_start, query_end)?;
+    let afk_events = storage.afk_events(query_start, query_end)?;
     let db_label = db_path.display().to_string();
     let report = report::build_report(
         &cfg,
@@ -488,11 +620,64 @@ fn run_report(opts: &Opts) -> Result<(), String> {
         true,
         view,
         anchor,
-        chart_window,
-        chart_afk,
+        &window_events,
+        &afk_events,
         selection,
     );
     let json = serde_json::to_string(&report).map_err(|e| e.to_string())?;
+    println!("{json}");
+    Ok(())
+}
+
+fn run_status(opts: &Opts) -> Result<(), String> {
+    let (cfg, _) = load_query_config(opts)?;
+    let db_path = storage::default_db_path();
+    let storage = Storage::open(&db_path)?;
+    let json = api::status_json(&cfg, &storage, &db_path, now_ms())?;
+    println!("{json}");
+    Ok(())
+}
+
+fn run_summary(opts: &Opts) -> Result<(), String> {
+    let (cfg, _) = load_query_config(opts)?;
+    let (from_ms, to_ms) =
+        api::resolve_range(opts.from.as_deref(), opts.to.as_deref(), now_ms())?;
+    let db_path = storage::default_db_path();
+    let storage = Storage::open(&db_path)?;
+    let json = api::summary_json(&cfg, &storage, from_ms, to_ms, opts.by.as_deref())?;
+    println!("{json}");
+    Ok(())
+}
+
+fn run_events(opts: &Opts) -> Result<(), String> {
+    let (cfg, _) = load_query_config(opts)?;
+    let (from_ms, to_ms) =
+        api::resolve_range(opts.from.as_deref(), opts.to.as_deref(), now_ms())?;
+    let db_path = storage::default_db_path();
+    let storage = Storage::open(&db_path)?;
+    let limit = opts.limit.unwrap_or(1000);
+    let json = api::events_json(
+        &cfg,
+        &storage,
+        from_ms,
+        to_ms,
+        opts.kind.as_deref(),
+        opts.app.as_deref(),
+        opts.category.as_deref(),
+        limit,
+    )?;
+    println!("{json}");
+    Ok(())
+}
+
+fn run_categories(opts: &Opts) -> Result<(), String> {
+    let (cfg, cfg_path) = load_query_config(opts)?;
+    let path = if cfg_path.exists() {
+        Some(cfg_path.as_path())
+    } else {
+        None
+    };
+    let json = api::categories_json(&cfg, path)?;
     println!("{json}");
     Ok(())
 }
@@ -522,6 +707,10 @@ fn run(args: &[String]) -> Result<(), String> {
     match opts.command.as_str() {
         "watch" => run_watch(&opts),
         "report" => run_report(&opts),
+        "status" => run_status(&opts),
+        "summary" => run_summary(&opts),
+        "events" => run_events(&opts),
+        "categories" => run_categories(&opts),
         "migrate" => run_migrate(&opts),
         "version" | "--version" => {
             println!("focustime {}", env!("CARGO_PKG_VERSION"));
