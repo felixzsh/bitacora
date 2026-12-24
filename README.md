@@ -8,6 +8,8 @@ database, and shows focused time per app and category in the bar, with a panel
 containing today's categories, a sunburst chart, top apps, a day timeline, a
 7-day trend and insight cards.
 
+![Focustime preview](preview.png)
+
 ## Install
 
 ```bash
