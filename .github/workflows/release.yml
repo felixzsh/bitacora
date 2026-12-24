@@ -1,23 +1,24 @@
 name: Release
 
-# Every published release of Focustime builds and attaches the prebuilt watcher
-# binaries:
+# Pushing a v* tag builds the prebuilt watcher binaries and publishes a GitHub
+# release with generated notes (same scheme as the other felixzsh repos):
 #   - focustime-linux-{x86_64,aarch64}
 #   - versions.json, SHA256SUMS
 #
-# workflow_dispatch builds the same artifacts without uploading them to a
-# release (they stay as workflow artifacts).
+# workflow_dispatch builds the same artifacts without publishing a release.
 
 on:
-  release:
-    types: [published]
+  push:
+    tags:
+      - "v*"
   workflow_dispatch:
 
 permissions:
   contents: write
+  pull-requests: read
 
 concurrency:
-  group: release-${{ github.event.release.tag_name || github.ref_name }}
+  group: release-${{ github.ref_name }}
   cancel-in-progress: false
 
 env:
@@ -41,15 +42,15 @@ jobs:
           test -n "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Check release tag matches manifest version
-        if: github.event_name == 'release'
+      - name: Check tag matches manifest version
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.ref_name }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
           if [ "$TAG" != "v$VERSION" ]; then
-            echo "::error::release tag $TAG does not match manifest.json version v$VERSION"
+            echo "::error::tag $TAG does not match manifest.json version v$VERSION"
             exit 1
           fi
 
@@ -101,6 +102,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - uses: actions/download-artifact@v8
         with:
@@ -117,13 +120,22 @@ jobs:
             '{focustime: $focustime}' > dist/versions.json
           (cd dist && sha256sum focustime-linux-* > SHA256SUMS)
           ls -l dist
-          {
-            echo "### Release assets"
-            echo "- Focustime \`v$VERSION\`"
-          } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload assets to the GitHub release
-        if: github.event_name == 'release'
+      - name: Prepare release notes
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
-          TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" dist/* --clobber
+          GITHUB_API_URL: ${{ github.api_url }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          RELEASE_SHA: ${{ github.sha }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: node .github/scripts/merge-release-notes.mjs
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          body_path: .github/release-notes.md
+          files: dist/*
