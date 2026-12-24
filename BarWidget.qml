@@ -982,13 +982,14 @@ BarWidget {
                             .arg(root.fmtDuration(Math.abs(delta)))
                         : strings.t("insights.planUnder")
                             .arg(root.fmtDuration(Math.abs(delta))))
-                var windowText = strings.t("insights.last30Days")
                 add("plannedVsActual",
                     strings.t("insights.plannedVsActual"),
                     strings.t("insights.plannedVsActualValue")
                         .arg(root.fmtDuration(planned))
                         .arg(root.fmtDuration(actual)),
-                    deltaText ? deltaText + " · " + windowText : windowText,
+                    deltaText
+                        ? deltaText
+                        : strings.t("insights.planOnTarget"),
                     delta > 0.5 ? "#f7768e"
                         : (delta < -0.5 ? "#9ece6a" : ""))
             }

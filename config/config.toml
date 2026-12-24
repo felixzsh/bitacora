@@ -23,6 +23,9 @@ notify_before_minutes = 5
 notify_after_every_minutes = 5
 # Minutes before a scheduled plan starts to notify you.
 notify_before_schedule_minutes = 5
+# Recent window (days) for plan insight cards (accuracy, planned vs actual,
+# biggest deviation). Plan streak and most-used sequence are all-time.
+insights_window_days = 30
 
 # Categories
 # ----------

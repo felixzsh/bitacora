@@ -526,7 +526,7 @@ pub fn report_value(
             next_key = storage.plan_nav_neighbor(time_ms, key.0, key.1, 1)?;
         }
     }
-    let insights = build_plan_insights(storage, now_ms)?;
+    let insights = build_plan_insights(storage, cfg, now_ms)?;
     Ok(PlanReportValue {
         schema_version: SCHEMA_VERSION,
         now_ms,
@@ -545,9 +545,13 @@ fn round_one(value: f64) -> f64 {
     (value * 10.0).round() / 10.0
 }
 
-fn build_plan_insights(storage: &Storage, now_ms: i64) -> Result<PlanInsightsOut, String> {
-    const WINDOW_DAYS: i64 = 30;
-    let since_ms = now_ms.saturating_sub(WINDOW_DAYS * 86_400_000);
+fn build_plan_insights(
+    storage: &Storage,
+    cfg: &Config,
+    now_ms: i64,
+) -> Result<PlanInsightsOut, String> {
+    let window_days = cfg.plan.insights_window_days.max(1) as i64;
+    let since_ms = now_ms.saturating_sub(window_days * 86_400_000);
     let pairs = storage.plan_sessions_between(since_ms, now_ms.saturating_add(1))?;
     let mut blocks_completed = 0u32;
     let mut planned_total = 0.0f64;
@@ -621,7 +625,7 @@ fn build_plan_insights(storage: &Storage, now_ms: i64) -> Result<PlanInsightsOut
         .most_used_sequence()?
         .map(|(name, sessions)| PlanSequenceUsageOut { name, sessions });
     Ok(PlanInsightsOut {
-        window_days: WINDOW_DAYS as u32,
+        window_days: window_days as u32,
         blocks_completed,
         planned_seconds: round_one(planned_total),
         actual_seconds: round_one(actual_total),

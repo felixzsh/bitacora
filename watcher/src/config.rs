@@ -29,6 +29,7 @@ pub struct PlanConfig {
     pub notify_before_minutes: u32,
     pub notify_after_every_minutes: u32,
     pub notify_before_schedule_minutes: u32,
+    pub insights_window_days: u32,
 }
 
 impl Default for PlanConfig {
@@ -38,6 +39,7 @@ impl Default for PlanConfig {
             notify_before_minutes: 5,
             notify_after_every_minutes: 5,
             notify_before_schedule_minutes: 5,
+            insights_window_days: 30,
         }
     }
 }
@@ -122,6 +124,7 @@ fn normalize_plan(mut plan: PlanConfig) -> PlanConfig {
     plan.notify_before_minutes = plan.notify_before_minutes.min(1440);
     plan.notify_after_every_minutes = plan.notify_after_every_minutes.clamp(1, 1440);
     plan.notify_before_schedule_minutes = plan.notify_before_schedule_minutes.min(1440);
+    plan.insights_window_days = plan.insights_window_days.clamp(1, 3650);
     plan
 }
 
@@ -194,6 +197,22 @@ mod tests {
     }
 
     #[test]
+    fn plan_insights_window_is_clamped() {
+        let c = Config::from_toml(
+            "[plan]\ninsights_window_days = 0\n",
+            Path::new("test.toml"),
+        )
+        .unwrap();
+        assert_eq!(c.plan.insights_window_days, 1);
+        let c = Config::from_toml(
+            "[plan]\ninsights_window_days = 99999\n",
+            Path::new("test.toml"),
+        )
+        .unwrap();
+        assert_eq!(c.plan.insights_window_days, 3650);
+    }
+
+    #[test]
     fn zero_idle_falls_back_to_default_afk_threshold() {
         let c = Config::from_toml("[general]\nidle_seconds = 0\n", Path::new("test.toml")).unwrap();
         assert_eq!(c.general.idle_seconds, 180);
@@ -204,6 +223,7 @@ mod tests {
         let c = Config::load(Path::new("/nonexistent/focustime/config.toml")).unwrap();
         assert_eq!(c.general.poll_seconds, 1.0);
         assert_eq!(c.general.server, "http://127.0.0.1:5600");
+        assert_eq!(c.plan.insights_window_days, 30);
         assert!(c.loaded_from.is_none());
         assert!(!c.categories_configured);
     }
