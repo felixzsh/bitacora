@@ -82,6 +82,7 @@ def parse_args(argv):
     anchor = ""
     select_start = None
     select_end = None
+    plan_key = None
     i = 1  # skip the "report" subcommand
     while i < len(argv):
         arg = argv[i]
@@ -109,6 +110,12 @@ def parse_args(argv):
         elif arg.startswith("--select-end-ms="):
             select_end = int(arg.split("=", 1)[1])
             i += 1
+        elif arg == "--plan-key" and i + 1 < len(argv):
+            plan_key = argv[i + 1]
+            i += 2
+        elif arg.startswith("--plan-key="):
+            plan_key = arg.split("=", 1)[1]
+            i += 1
         elif arg in ("--config", "--server") and i + 1 < len(argv):
             i += 2
         else:
@@ -122,7 +129,7 @@ def parse_args(argv):
             anchor_date = None
     else:
         anchor_date = None
-    return view, anchor_date, select_start, select_end
+    return view, anchor_date, select_start, select_end, plan_key
 
 
 def day_values(anchor_date, today, fixture):
@@ -623,8 +630,460 @@ def selection_source_value(chart, selection, view, anchor):
     return total
 
 
+PLAN_CATEGORIES = [
+    ("Development>Code", "Development>Code", "#7aa2f7"),
+    ("Communication>Messaging", "Communication>Messaging", "#73daca"),
+    ("Knowledge>Notes & Docs", "Knowledge>Notes & Docs", "#e0af68"),
+    ("Browsing>General Web", "Browsing>General Web", "#7dcfff"),
+    ("AI>Coding Agents", "AI>Coding Agents", "#bb9af7"),
+    ("Media>Music", "Media>Music", "#f7768e"),
+]
+
+MOCK_PLAN_SESSIONS = [
+    {
+        "id": 101,
+        "name": "Early bird kickoff",
+        "day_offset": 0,
+        "start_hour": 7.75,
+        "source": "/mock/sequences/early-bird.toml",
+        "blocks": [
+            ("Plan the day", 15, 12),
+            ("Deep work: parser", 45, 53),
+            ("Quick triage", 10, 8),
+            ("Review overnight notes", 35, 41),
+            ("Stand-up", 25, 19),
+            ("Deep work: schedule engine", 50, 58),
+            ("Inbox and replies", 20, 26),
+            ("Design review", 30, 24),
+            ("Tidy notes", 15, 11),
+        ],
+    },
+    {
+        "id": 104,
+        "name": "Afternoon quick sprint",
+        "day_offset": 0,
+        "start_hour": 12.75,
+        "source": "/mock/sequences/quick-sprint.toml",
+        "blocks": [
+            ("Bug triage", 10, 8),
+            ("Fix chart hit testing", 20, 22),
+            ("Review notifications", 30, 17),
+            ("Rebuild watcher", 15, 14),
+            ("Check mock data", 15, 11),
+            ("Commit cleanup", 35, 23),
+            ("Read changelog", 10, 9),
+            ("Wrap up", 15, 16),
+        ],
+    },
+    {
+        "id": 102,
+        "name": "Yesterday full focus day",
+        "day_offset": -1,
+        "start_hour": 9.0,
+        "source": "/mock/sequences/full-focus-day.toml",
+        "blocks": [
+            ("Morning planning", 20, 17),
+            ("Deep work: CLI flags", 45, 52),
+            ("Deep work: storage", 40, 38),
+            ("Coffee break notes", 15, 19),
+            ("API review", 30, 26),
+            ("Inbox and replies", 20, 24),
+            ("Write tests", 35, 41),
+            ("Refactor helpers", 30, 28),
+            ("Document commands", 25, 22),
+            ("Pair debug session", 40, 45),
+            ("Tidy backlog", 20, 18),
+            ("Evening wrap-up", 15, 18),
+        ],
+    },
+    {
+        "id": 103,
+        "name": "Two days ago study block",
+        "day_offset": -2,
+        "start_hour": 10.0,
+        "source": "/mock/sequences/study.toml",
+        "blocks": [
+            ("Read SQLite notes", 30, 26),
+            ("Flashcards", 20, 24),
+            ("Summarize findings", 25, 25),
+            ("Read chrono docs", 30, 33),
+            ("Practice lifetimes", 35, 31),
+            ("Write notes", 20, 22),
+            ("Review examples", 25, 21),
+            ("Quick quiz", 15, 17),
+            ("Check references", 20, 18),
+            ("Plan next study block", 15, 16),
+        ],
+    },
+    {
+        "id": 105,
+        "name": "Weekend admin and reading",
+        "day_offset": -4,
+        "start_hour": 11.5,
+        "source": "/mock/sequences/weekend-admin.toml",
+        "blocks": [
+            ("Inbox cleanup", 20, 34),
+            ("Bills and paperwork", 15, 12),
+            ("Read article", 25, 21),
+            ("Long walk notes", 10, 8),
+            ("Tidy desktop", 20, 17),
+            ("Backup notes", 15, 23),
+            ("Read book chapter", 40, 46),
+            ("Recipe planning", 15, 11),
+            ("Review week", 30, 25),
+            ("Plan Sunday", 20, 16),
+            ("Journal", 15, 18),
+        ],
+    },
+    {
+        "id": 106,
+        "name": "Release day marathon",
+        "day_offset": -6,
+        "start_hour": 8.0,
+        "source": "/mock/sequences/release-day.toml",
+        "blocks": [
+            ("Plan release", 20, 18),
+            ("Build artifacts", 30, 41),
+            ("Smoke test", 25, 22),
+            ("Fix packaging", 35, 47),
+            ("Changelog pass", 20, 15),
+            ("Tag release", 10, 8),
+            ("Verify downloads", 20, 17),
+            ("Announcement draft", 25, 31),
+            ("Update docs", 30, 26),
+            ("Reply to feedback", 20, 24),
+            ("Triage bugs", 35, 29),
+            ("Cleanup branches", 20, 16),
+            ("Retro notes", 15, 20),
+            ("Wrap up", 15, 13),
+        ],
+    },
+]
+
+MOCK_PLAN_OCCURRENCES = [
+    {
+        "id": 207,
+        "name": "Today evening wrap-up",
+        "day_offset": 0,
+        "hour": 17.0,
+        "source": "/mock/sequences/evening-wrap.toml",
+        "blocks": [
+            ("Tidy notes", 15),
+            ("Check tomorrow plan", 20),
+            ("Inbox zero", 10),
+            ("Review commits", 25),
+            ("Read changelog", 15),
+            ("Journal", 20),
+            ("Prep tomorrow clothes", 5),
+            ("Shut down", 10),
+        ],
+    },
+    {
+        "id": 201,
+        "name": "Tomorrow workday",
+        "day_offset": 1,
+        "hour": 9.0,
+        "source": "/mock/sequences/workday.toml",
+        "blocks": [
+            ("Plan the day", 20),
+            ("Deep work: core feature", 45),
+            ("Inbox and replies", 20),
+            ("Deep work: tests", 40),
+            ("Code review", 30),
+            ("Lunch notes", 15),
+            ("Fix failing cases", 35),
+            ("Document changes", 25),
+            ("Sync with team", 30),
+            ("Wrap up", 20),
+        ],
+    },
+    {
+        "id": 202,
+        "name": "Wednesday deep work",
+        "day_offset": 2,
+        "hour": 9.0,
+        "source": "/mock/sequences/deep-work.toml",
+        "blocks": [
+            ("Plan the day", 20),
+            ("Design session", 40),
+            ("Deep work: storage", 45),
+            ("Short break notes", 15),
+            ("Deep work: notifications", 40),
+            ("Code review", 30),
+            ("Inbox and replies", 20),
+            ("Deep work: migrations", 45),
+            ("Test pass", 35),
+            ("Write docs", 25),
+            ("Check schedules", 20),
+            ("Wrap up", 20),
+        ],
+    },
+    {
+        "id": 208,
+        "name": "Evening wind-down",
+        "day_offset": 3,
+        "hour": 19.0,
+        "source": "/mock/sequences/wind-down.toml",
+        "blocks": [
+            ("Tidy desktop", 10),
+            ("Read article", 25),
+            ("Journal", 15),
+            ("Plan tomorrow", 20),
+            ("Stretch notes", 10),
+            ("Reading chapter", 30),
+            ("Podcast notes", 15),
+            ("Sleep prep", 10),
+        ],
+    },
+    {
+        "id": 203,
+        "name": "Weekly review",
+        "day_offset": 4,
+        "hour": 16.0,
+        "source": "/mock/sequences/weekly-review.toml",
+        "blocks": [
+            ("Collect notes", 20),
+            ("Review goals", 25),
+            ("Check time stats", 20),
+            ("Clean screenshots", 15),
+            ("Plan next week", 25),
+            ("Read changelog", 15),
+            ("Tidy backlog", 20),
+            ("Wrap up", 15),
+        ],
+    },
+    {
+        "id": 204,
+        "name": "Full planning day",
+        "day_offset": 5,
+        "hour": 8.5,
+        "source": "/mock/sequences/full-planning-day.toml",
+        "blocks": [
+            ("Plan the day", 20),
+            ("Deep work: release", 45),
+            ("Inbox and replies", 20),
+            ("Deep work: scheduler", 45),
+            ("Design review", 30),
+            ("Short break notes", 15),
+            ("Deep work: panel view", 40),
+            ("Code review", 30),
+            ("Write tests", 35),
+            ("Document commands", 25),
+            ("Check mock data", 20),
+            ("Sync with team", 25),
+            ("Tidy backlog", 20),
+            ("Wrap up", 20),
+        ],
+    },
+    {
+        "id": 206,
+        "name": "Early study sprint",
+        "day_offset": 7,
+        "hour": 7.0,
+        "source": "/mock/sequences/early-study.toml",
+        "blocks": [
+            ("Read notes", 20),
+            ("Flashcards", 15),
+            ("Practice exercise", 35),
+            ("Project sketch", 30),
+            ("Review mistakes", 20),
+            ("Read chapter", 40),
+            ("Summarize", 15),
+            ("Plan next session", 15),
+            ("Wrap up", 10),
+        ],
+    },
+]
+
+
+def split_plan_categories(total_seconds, key):
+    if total_seconds <= 0:
+        return []
+    count = 1 + hrand(key, "cat-n") % 3
+    weights = [
+        5 + hrand(key, f"cat-w{i}") % 100 for i in range(count)
+    ]
+    seconds = split_minutes(total_seconds, weights)
+    out = []
+    for i in range(count):
+        if seconds[i] <= 0:
+            continue
+        cid, label, color = PLAN_CATEGORIES[
+            (hrand(key, f"cat-i{i}") + i) % len(PLAN_CATEGORIES)
+        ]
+        out.append({
+            "id": cid,
+            "label": label,
+            "color": color,
+            "seconds": round(seconds[i], 2),
+        })
+    return out
+
+
+def mock_plan_block(block_id, position, name, planned, status,
+                    started_ms, ended_ms, actual, key):
+    focused = actual if status != "pending" else 0.0
+    categories = split_plan_categories(focused, key) if focused > 0 else []
+    return {
+        "id": block_id,
+        "position": position,
+        "name": name,
+        "status": status,
+        "planned_seconds": float(planned),
+        "started_ms": started_ms,
+        "ended_ms": ended_ms,
+        "actual_seconds": float(actual),
+        "focused_seconds": float(focused),
+        "afk_seconds": 0.0,
+        "productivity_score": 6.0 if focused > 0 else 0.0,
+        "categories": categories,
+        "apps": [],
+    }
+
+
+def build_mock_plan_session(spec, today_day_start_ms):
+    day_start = today_day_start_ms + spec["day_offset"] * 86_400_000
+    cursor = day_start + int(spec["start_hour"] * 3_600_000)
+    started_ms = cursor
+    blocks = []
+    planned_total = 0.0
+    actual_total = 0.0
+    for i, (name, planned_min, actual_min) in enumerate(spec["blocks"]):
+        planned = planned_min * 60
+        actual = actual_min * 60
+        b_start = cursor
+        b_end = b_start + actual * 1000
+        cursor = b_end
+        planned_total += planned
+        actual_total += actual
+        blocks.append(mock_plan_block(
+            spec["id"] * 100 + i + 1, i, name, planned, "done",
+            b_start, b_end, actual, f"session:{spec['id']}:{i}",
+        ))
+    return {
+        "id": spec["id"],
+        "name": spec["name"],
+        "started_ms": started_ms,
+        "ended_ms": cursor,
+        "is_active": False,
+        "is_scheduled": False,
+        "source_path": spec["source"],
+        "planned_seconds_total": planned_total,
+        "actual_seconds_total": actual_total,
+        "focused_seconds_total": actual_total,
+        "blocks": blocks,
+    }
+
+
+def build_mock_occurrence(spec, today_day_start_ms):
+    day_start = today_day_start_ms + spec["day_offset"] * 86_400_000
+    start_ms = day_start + int(spec["hour"] * 3_600_000)
+    blocks = []
+    planned_total = 0.0
+    for i, (name, planned_min) in enumerate(spec["blocks"]):
+        planned = planned_min * 60
+        planned_total += planned
+        blocks.append(mock_plan_block(
+            spec["id"] * 100 + i + 1, i, name, planned, "pending",
+            None, None, 0, f"occurrence:{spec['id']}:{i}",
+        ))
+    return {
+        "id": spec["id"],
+        "name": spec["name"],
+        "started_ms": start_ms,
+        "ended_ms": None,
+        "is_active": False,
+        "is_scheduled": True,
+        "source_path": spec["source"],
+        "planned_seconds_total": planned_total,
+        "actual_seconds_total": 0.0,
+        "focused_seconds_total": 0.0,
+        "blocks": blocks,
+    }
+
+
+def build_mock_plan(anchor, today, day_start_ms, now_ms, plan_key):
+    sessions = [
+        build_mock_plan_session(spec, day_start_ms)
+        for spec in MOCK_PLAN_SESSIONS
+    ]
+    occurrences = [
+        build_mock_occurrence(spec, day_start_ms)
+        for spec in MOCK_PLAN_OCCURRENCES
+    ]
+    items = []
+    for view in sessions:
+        items.append((view["started_ms"], f"s:{view['id']}", view))
+    for view in occurrences:
+        items.append((view["started_ms"], f"o:{view['id']}", view))
+    items.sort(key=lambda item: (item[0], item[1]))
+
+    delta_days = (anchor - today).days
+    anchor_start = day_start_ms + delta_days * 86_400_000
+    anchor_end = anchor_start + 86_400_000
+    day_sessions = [
+        view for view in sessions
+        if anchor_start <= view["started_ms"] < anchor_end
+    ]
+    day_occurrences = [
+        view for view in occurrences
+        if anchor_start <= view["started_ms"] < anchor_end
+    ]
+
+    selected_index = -1
+    if plan_key:
+        for i, (_, key, _) in enumerate(items):
+            if key == plan_key:
+                selected_index = i
+                break
+    if selected_index < 0:
+        day_items = [
+            (i, key, view) for i, (_, key, view) in enumerate(items)
+            if key.startswith("s:") and anchor_start <= view["started_ms"] < anchor_end
+        ]
+        if not day_items:
+            day_items = [
+                (i, key, view) for i, (_, key, view) in enumerate(items)
+                if key.startswith("o:") and anchor_start <= view["started_ms"] < anchor_end
+            ]
+        if day_items:
+            selected_index = day_items[-1][0]
+
+    selected = items[selected_index][2] if selected_index >= 0 else None
+    selected_key = items[selected_index][1] if selected_index >= 0 else None
+    prev_key = items[selected_index - 1][1] if selected_index > 0 else None
+    next_key = (
+        items[selected_index + 1][1]
+        if selected_index >= 0 and selected_index + 1 < len(items)
+        else None
+    )
+    return {
+        "schema_version": 1,
+        "now_ms": now_ms,
+        "active": None,
+        "sessions": day_sessions,
+        "occurrences": day_occurrences,
+        "selected": selected,
+        "selected_key": selected_key,
+        "prev_key": prev_key,
+        "next_key": next_key,
+    }
+
+
+def mock_bar_segments(key, total_seconds):
+    return [
+        {
+            "id": cat["id"],
+            "label": cat["label"],
+            "color": cat["color"],
+            "seconds": cat["seconds"],
+        }
+        for cat in split_plan_categories(total_seconds, key)
+    ]
+
+
 def main(argv):
-    view, anchor_arg, select_start, select_end = parse_args(argv)
+    view, anchor_arg, select_start, select_end, plan_key = parse_args(argv)
     fixture = json.loads(FIXTURE.read_text())
     catalog = json.loads(SOURCES.read_text())
     today = date.fromisoformat(fixture["date"])
@@ -673,7 +1132,15 @@ def main(argv):
         "total_seconds": round(sum(b["seconds"] for b in bars), 2),
         "bars": bars,
     }
+    for idx, bar in enumerate(bars):
+        bar["segments"] = mock_bar_segments(
+            f"chart:{view}:{anchor.isoformat()}:{idx}", bar["seconds"]
+        )
     fixture["chart"] = chart
+    fixture["plan"] = build_mock_plan(
+        anchor, today, int(fixture["day_start_ms"]),
+        int(fixture["now_ms"]), plan_key,
+    )
     for key in ("apps", "titles"):
         for item in fixture.get("today", {}).get(key, []):
             if "by_category" not in item:
