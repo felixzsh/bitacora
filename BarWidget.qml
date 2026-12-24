@@ -967,29 +967,26 @@ BarWidget {
             var blocks = Number(pi.blocks_completed) || 0
             var planned = Number(pi.planned_seconds) || 0
             var actual = Number(pi.actual_seconds) || 0
-            if (blocks > 0 && pi.accuracy_percent !== null
-                    && pi.accuracy_percent !== undefined) {
-                add("planAccuracy", strings.t("insights.planAccuracy"),
-                    root.fmtNum(Number(pi.accuracy_percent)) + "%",
-                    strings.t("insights.planAccuracyCaption")
-                        .arg(root.fmtNum(blocks)))
-            }
             if (blocks > 0 && (planned > 0 || actual > 0)) {
                 var delta = actual - planned
-                var deltaText = Math.abs(delta) < 0.5 ? ""
-                    : (delta > 0
-                        ? strings.t("insights.planOver")
-                            .arg(root.fmtDuration(Math.abs(delta)))
-                        : strings.t("insights.planUnder")
-                            .arg(root.fmtDuration(Math.abs(delta))))
+                var onTarget = Math.abs(delta) < 0.5
+                var deltaShort = onTarget
+                    ? strings.t("insights.planOnTarget")
+                    : (delta > 0 ? "+" : "-")
+                        + root.fmtDuration(Math.abs(delta))
+                var accuracy = pi.accuracy_percent !== null
+                        && pi.accuracy_percent !== undefined
+                    ? root.fmtNum(Number(pi.accuracy_percent)) + "%" : ""
+                var caption = accuracy !== ""
+                    ? strings.t("insights.planAccuracyInline")
+                        .arg(accuracy).arg(deltaShort)
+                    : deltaShort
                 add("plannedVsActual",
                     strings.t("insights.plannedVsActual"),
                     strings.t("insights.plannedVsActualValue")
                         .arg(root.fmtDuration(planned))
                         .arg(root.fmtDuration(actual)),
-                    deltaText
-                        ? deltaText
-                        : strings.t("insights.planOnTarget"),
+                    caption,
                     delta > 0.5 ? "#f7768e"
                         : (delta < -0.5 ? "#9ece6a" : ""))
             }

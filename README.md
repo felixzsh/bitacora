@@ -102,11 +102,11 @@ shows the plan, current block and total today.
 
 ### Plan insights
 
-The insight cards include plan metrics: **Plan accuracy** and **Planned vs
-actual** over a configurable recent window (`[plan] insights_window_days`,
-default 30 days), the **biggest block deviation** in that window, an all-time
-**plan streak** of consecutive days with a plan, and the all-time **most used
-sequence**.
+The insight cards include plan metrics: a **Planned vs actual** card showing
+the totals, total delta and accuracy over a configurable recent window
+(`[plan] insights_window_days`, default 30 days), the **biggest block
+deviation** in that window, an all-time **plan streak** of consecutive days
+with a plan, and the all-time **most used sequence**.
 
 ### Scheduled plans (reuse a sequence)
 
