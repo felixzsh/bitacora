@@ -315,6 +315,10 @@ BarWidget {
     readonly property real ringInnerThickness: Style.space(17)
     readonly property real ringGap: Style.space(3)
     readonly property real chartPlotHeight: Style.space(72)
+    readonly property real planAxisLabelWidth: Style.space(82)
+    readonly property real planAxisLabelAngle: -58
+    readonly property real planAxisLabelXOffset: Style.space(6)
+    readonly property real planAxisLabelHeight: Style.space(78)
     readonly property var chartStacks: {
         var out = []
         for (var i = 0; i < root.chartBars.length; ++i) {
@@ -2064,34 +2068,61 @@ BarWidget {
                                             opacity: 0.9
                                         }
                                     }
-                                    Text {
+                                    Item {
                                         visible: root.planChartMode
                                             || root.showChartBarLabel(
                                                 modelData,
                                                 chartBarColumn.barIndex)
                                         width: parent.width
-                                        horizontalAlignment: Text.AlignHCenter
-                                        textFormat: Text.PlainText
-                                        text: root.planChartMode
-                                            ? Format.safeText(modelData
-                                                ? (modelData.name || "")
-                                                : "", 24)
-                                            : root.chartBarLabel(modelData,
+                                        height: root.planChartMode
+                                            ? root.planAxisLabelHeight
+                                            : labelText.implicitHeight
+
+                                        Text {
+                                            id: labelText
+                                            visible: !root.planChartMode
+                                            width: parent.width
+                                            horizontalAlignment: Text.AlignHCenter
+                                            textFormat: Text.PlainText
+                                            text: root.chartBarLabel(modelData,
                                                 chartBarColumn.barIndex)
-                                        elide: root.planChartMode
-                                            ? Text.ElideRight : Text.ElideNone
-                                        color: root.isChartBarSelected(
-                                                chartBarColumn.barIndex)
-                                            ? root.textColor : root.dimText
-                                        font.family: Style.font.family
-                                        font.pixelSize: root.planChartMode
-                                            ? Style.font.caption
-                                            : (root.chartView === "month"
+                                            elide: Text.ElideNone
+                                            color: root.isChartBarSelected(
+                                                    chartBarColumn.barIndex)
+                                                ? root.textColor : root.dimText
+                                            font.family: Style.font.family
+                                            font.pixelSize:
+                                                root.chartView === "month"
                                                 ? Math.max(8,
                                                     Style.font.caption - 1)
-                                                : Style.font.caption)
-                                        font.bold: root.isChartBarSelected(
-                                            chartBarColumn.barIndex)
+                                                : Style.font.caption
+                                            font.bold: root.isChartBarSelected(
+                                                chartBarColumn.barIndex)
+                                        }
+
+                                        Text {
+                                            id: planAxisLabelText
+                                            visible: root.planChartMode
+                                            width: root.planAxisLabelWidth
+                                            x: parent.width - width
+                                                + root.planAxisLabelXOffset
+                                            y: 0
+                                            rotation: root.planAxisLabelAngle
+                                            transformOrigin: Item.TopRight
+                                            horizontalAlignment: Text.AlignLeft
+                                            textFormat: Text.PlainText
+                                            text: Format.safeText(modelData
+                                                ? (modelData.name || "")
+                                                : "", 80)
+                                            elide: Text.ElideRight
+                                            color: root.isChartBarSelected(
+                                                    chartBarColumn.barIndex)
+                                                ? root.textColor : root.dimText
+                                            font.family: Style.font.family
+                                            font.pixelSize: Style.font.caption
+                                            font.bold: root.isChartBarSelected(
+                                                chartBarColumn.barIndex)
+                                        }
                                     }
                                 }
                             }
