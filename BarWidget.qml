@@ -228,24 +228,13 @@ BarWidget {
     // Set by clicking an app row; switches the right column to Top titles.
     property string appFilter: ""
     property string appFilterColor: ""
-    // Left visualisation view and right top field.
-    property string baseView: "categories"
+    // Right column top field.
     property string baseTopField: "app"
     readonly property var selection: root.service ? root.service.selection : null
     readonly property var stats: root.selection ? root.selection : root.today
     onStatsChanged: if (root.report) root.refreshInsights()
     readonly property var categories: root.stats
         && root.stats.categories ? root.stats.categories : []
-    readonly property var activeViews: {
-        var out = []
-        if (root.categories && root.categories.length > 0)
-            out.push({
-                value: "categories",
-                label: root.viewLabel("categories")
-            })
-        return out
-    }
-    readonly property string viewMode: root.resolveViewMode()
     readonly property var activeDimensions: root.baseDimensions()
     readonly property var topOptions: {
         var out = []
@@ -317,7 +306,7 @@ BarWidget {
                 return i
         return -1
     }
-    readonly property real ringSize: Style.space(150)
+    readonly property real ringSize: Style.space(184)
     readonly property real ringOuterThickness: Style.space(15)
     readonly property real ringInnerThickness: Style.space(17)
     readonly property real ringGap: Style.space(3)
@@ -479,21 +468,6 @@ BarWidget {
         return root.fmtDuration(value)
     }
 
-    function viewLabel(value) {
-        if (value === "categories")
-            return strings.t("panel.categories")
-        return String(value || "")
-    }
-
-    function resolveViewMode() {
-        var opts = root.activeViews || []
-        var preferred = root.baseView
-        for (var i = 0; i < opts.length; ++i)
-            if (String(opts[i].value) === preferred)
-                return preferred
-        return opts.length > 0 ? String(opts[0].value) : ""
-    }
-
     function dimensionItems(key) {
         return root.baseTopItems(root.stats, key)
     }
@@ -511,15 +485,6 @@ BarWidget {
                 return key
         }
         return fallback
-    }
-
-    function setViewMode(value) {
-        var next = String(value || "")
-        if (!next)
-            return
-        root.baseView = next
-        if (next !== "categories")
-            root.categoryFilter = ""
     }
 
     function setTopField(value) {
@@ -2297,18 +2262,19 @@ BarWidget {
                 Item {
                     id: vizRow
                     visible: (root.statsTotal > 0 || root.planChartMode)
-                        && (root.activeViews.length > 0
+                        && (root.categories.length > 0
                             || root.topOptions.length > 0)
                     width: parent.width
                     readonly property real gap: Style.space(12)
                     readonly property real columnWidth: (width - gap) / 2
+                    readonly property real sunburstSize: Math.min(
+                        columnWidth, height)
                     height: titlesRow.height + Style.space(6) + root.ringSize
 
                     Item {
                         id: titlesRow
                         width: parent.width
-                        height: Math.max(viewDropdown.height,
-                            topDropdown.height, Style.space(24))
+                        height: Math.max(topDropdown.height, Style.space(24))
                         TextMetrics {
                             id: appTagMetrics
                             font.family: Style.font.family
@@ -2316,29 +2282,6 @@ BarWidget {
                             text: Format.safeText(root.appFilter, 18)
                         }
 
-                        Dropdown {
-                            id: viewDropdown
-                            visible: root.activeViews.length > 0
-                            x: 0
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: Math.min(vizRow.columnWidth,
-                                Style.space(112))
-                            height: Style.space(24)
-                            rowHeight: Style.space(24)
-                            showLabel: false
-                            label: ""
-                            value: root.viewMode
-                            options: root.activeViews
-                            foreground: root.textColor
-                            background: Commons.Color.popups.background
-                            fontFamily: Style.font.family
-                            onChanged: function(value) {
-                                root.setViewMode(value)
-                                viewDropdown.value = Qt.binding(function() {
-                                    return root.viewMode
-                                })
-                            }
-                        }
                         Item {
                             x: vizRow.width - vizRow.columnWidth
                             anchors.verticalCenter: parent.verticalCenter
@@ -2427,18 +2370,17 @@ BarWidget {
 
                     Item {
                         id: sunburstSlot
-                        visible: root.viewMode === "categories"
-                            && root.sunburstVisible
+                        visible: root.sunburstVisible
                         x: 0
-                        y: titlesRow.height + Style.space(6)
+                        y: 0
                         width: vizRow.columnWidth
-                        height: root.ringSize
+                        height: vizRow.height
 
                         Item {
                             id: sunburstItem
                             anchors.centerIn: parent
-                            width: root.ringSize
-                            height: root.ringSize
+                            width: vizRow.sunburstSize
+                            height: vizRow.sunburstSize
 
                             Canvas {
                                 id: sunburstCanvas
