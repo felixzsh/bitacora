@@ -111,9 +111,8 @@ BarWidget {
     readonly property var planSelectedBlocks:
         root.planSelected && root.planSelected.blocks
             ? root.planSelected.blocks : []
-    readonly property bool planDayHasPlan: root.currentSource === null
-        && (root.planSessions.length > 0
-            || root.planOccurrences.length > 0)
+    readonly property bool planDayHasPlan: root.planSessions.length > 0
+        || root.planOccurrences.length > 0
     readonly property string planPrevKey: root.plan
         && root.plan.prev_key ? String(root.plan.prev_key) : ""
     readonly property string planNextKey: root.plan
@@ -222,49 +221,14 @@ BarWidget {
     // Set by clicking an app row; switches the right column to Top titles.
     property string appFilter: ""
     property string appFilterColor: ""
-    // Active source: "focus" is the base window/AFK timeline; any other id
-    // comes from report.sources (independent watcher or metric source).
-    property string activeSourceId: "focus"
-    // Left visualisation view and right top field, kept separately for the
-    // base source and the selected report source.
+    // Left visualisation view and right top field.
     property string baseView: "categories"
-    property string sourceView: ""
     property string baseTopField: "app"
-    property string sourceTopField: ""
     readonly property var selection: root.service ? root.service.selection : null
-    readonly property var sources: root.report && root.report.sources
-        && root.report.sources.length ? root.report.sources : []
-    readonly property var currentSource: root.findSource(root.activeSourceId)
-    readonly property var sourceOptions: {
-        var out = []
-        for (var i = 0; i < root.sources.length; ++i) {
-            var source = root.sources[i] || {}
-            out.push({
-                value: String(source.id || "focus"),
-                label: root.sourceWatcherName(source)
-            })
-        }
-        return out
-    }
-    readonly property var stats: root.currentSource
-        ? (root.currentSource.stats || null)
-        : (root.selection ? root.selection : root.today)
+    readonly property var stats: root.selection ? root.selection : root.today
     onStatsChanged: if (root.report) root.refreshInsights()
-    onSourcesChanged: {
-        if (root.activeSourceId !== "focus" && !root.currentSource) {
-            root.activeSourceId = "focus"
-            root.categoryFilter = ""
-            root.appFilter = ""
-            root.appFilterColor = ""
-        }
-    }
-    readonly property var categories: root.currentSource
-        ? root.sourceCategories(root.currentSource)
-        : (root.stats && root.stats.categories ? root.stats.categories : [])
-    readonly property string activeUnit: root.currentSource
-        ? String(root.currentSource.unit || "duration") : "duration"
-    readonly property string activeUnitLabel: root.currentSource
-        ? root.sourceUnitLabel(root.currentSource) : ""
+    readonly property var categories: root.stats
+        && root.stats.categories ? root.stats.categories : []
     readonly property var activeViews: {
         var out = []
         if (root.categories && root.categories.length > 0)
@@ -275,25 +239,20 @@ BarWidget {
         return out
     }
     readonly property string viewMode: root.resolveViewMode()
-    readonly property var activeDimensions: root.currentSource
-        ? root.sourceDimensions(root.currentSource)
-        : root.baseDimensions()
+    readonly property var activeDimensions: root.baseDimensions()
     readonly property var topOptions: {
         var out = []
         for (var i = 0; i < root.activeDimensions.length; ++i) {
             var dim = root.activeDimensions[i] || {}
             out.push({
                 value: String(dim.key || ""),
-                label: strings.t("sources.topField")
-                    .arg(String(dim.label || dim.key || ""))
+                label: String(dim.label || dim.key || "")
             })
         }
         return out
     }
     readonly property string topField: root.resolveTopField()
-    readonly property var entries: root.currentSource
-        ? root.sourceEntries(root.currentSource)
-        : root.baseEntries(root.stats)
+    readonly property var entries: root.baseEntries(root.stats)
     readonly property real todayTotal: root.today
         ? Number(root.today.total_seconds || 0) : 0
     readonly property real statsTotal: root.stats
@@ -327,9 +286,8 @@ BarWidget {
         return out
     }
     readonly property real appRowMax: Math.max(root.maxApp, root.otherSeconds)
-    readonly property var chart: root.currentSource
-        ? (root.currentSource.chart || null)
-        : (root.report && root.report.chart ? root.report.chart : null)
+    readonly property var chart: root.report && root.report.chart
+        ? root.report.chart : null
     readonly property var chartBars: root.chart && root.chart.bars
         ? root.chart.bars : []
     readonly property string chartView: root.chart && root.chart.view
@@ -495,81 +453,18 @@ BarWidget {
     }
 
     function formatValue(value) {
-        if (root.activeUnit === "count")
-            return root.fmtNum(Number(value) || 0)
         return root.fmtDuration(value)
     }
 
-    function sourceWatcherName(source) {
-        var src = source || {}
-        return String(src.watcher || src.label || src.id || "")
-    }
-
-    function sourceLabel(source) {
-        var src = source || {}
-        var id = String(src.id || "")
-        switch (id) {
-        case "focus": return strings.t("sources.label.focus")
-        case "web": return strings.t("sources.label.web")
-        case "editor": return strings.t("sources.label.editor")
-        case "input": return strings.t("sources.label.input")
-        case "media": return strings.t("sources.label.media")
-        case "anki": return strings.t("sources.label.anki")
-        }
-        return String(src.label || id)
-    }
-
     function viewLabel(value) {
-        if (root.currentSource) {
-            var labels = root.currentSource.view_labels || {}
-            var key = labels[value]
-            if (key)
-                return strings.t(String(key))
-        }
         if (value === "categories")
             return strings.t("panel.categories")
         return String(value || "")
     }
 
-    function sourceUnitLabel(source) {
-        var src = source || {}
-        var id = String(src.id || "")
-        switch (id) {
-        case "web": return strings.t("sources.unit.web")
-        case "editor": return strings.t("sources.unit.editor")
-        case "input": return strings.t("sources.unit.input")
-        case "media": return strings.t("sources.unit.media")
-        case "anki": return strings.t("sources.unit.anki")
-        }
-        return String(src.unit_label || "")
-    }
-
-    function findSource(id) {
-        if (!id || id === "focus")
-            return null
-        for (var i = 0; i < root.sources.length; ++i) {
-            if (String(root.sources[i].id || "") === String(id))
-                return root.sources[i]
-        }
-        return null
-    }
-
-    function selectSource(id) {
-        id = String(id || "focus")
-        if (root.activeSourceId === id)
-            return
-        root.activeSourceId = id
-        root.sourceView = ""
-        root.sourceTopField = ""
-        root.categoryFilter = ""
-        root.appFilter = ""
-        root.appFilterColor = ""
-        root.refreshInsights()
-    }
-
     function resolveViewMode() {
         var opts = root.activeViews || []
-        var preferred = root.currentSource ? root.sourceView : root.baseView
+        var preferred = root.baseView
         for (var i = 0; i < opts.length; ++i)
             if (String(opts[i].value) === preferred)
                 return preferred
@@ -577,27 +472,12 @@ BarWidget {
     }
 
     function dimensionItems(key) {
-        if (root.currentSource) {
-            var tops = root.currentSource.stats
-                && root.currentSource.stats.tops
-                ? root.currentSource.stats.tops : {}
-            return tops[key] || []
-        }
         return root.baseTopItems(root.stats, key)
-    }
-
-    function dimensionNormalizedItems(key) {
-        var raw = root.dimensionItems(key)
-        var out = []
-        for (var i = 0; i < raw.length; ++i)
-            out.push(root.normalizeEntry(raw[i]))
-        return out
     }
 
     function resolveTopField() {
         var dims = root.activeDimensions || []
-        var preferred = root.currentSource
-            ? root.sourceTopField : root.baseTopField
+        var preferred = root.baseTopField
         for (var i = 0; i < dims.length; ++i)
             if (String(dims[i].key) === preferred)
                 return preferred
@@ -614,10 +494,7 @@ BarWidget {
         var next = String(value || "")
         if (!next)
             return
-        if (root.currentSource)
-            root.sourceView = next
-        else
-            root.baseView = next
+        root.baseView = next
         if (next !== "categories")
             root.categoryFilter = ""
     }
@@ -628,10 +505,7 @@ BarWidget {
             return
         root.appFilter = ""
         root.appFilterColor = ""
-        if (root.currentSource)
-            root.sourceTopField = next
-        else
-            root.baseTopField = next
+        root.baseTopField = next
     }
 
     function hasTopOption(key) {
@@ -643,7 +517,7 @@ BarWidget {
     }
 
     readonly property bool rowClickable: root.topField === "app"
-        && root.currentSource === null && root.hasTopOption("title")
+        && root.hasTopOption("title")
 
     function filterTitlesByApp(app, color) {
         var name = String(app || "")
@@ -651,10 +525,7 @@ BarWidget {
             return
         root.appFilter = name
         root.appFilterColor = root.colorFor(color, Commons.Color.accent)
-        if (root.currentSource)
-            root.sourceTopField = "title"
-        else
-            root.baseTopField = "title"
+        root.baseTopField = "title"
     }
 
     function clearAppFilter() {
@@ -662,51 +533,21 @@ BarWidget {
             return
         root.appFilter = ""
         root.appFilterColor = ""
-        if (root.topField === "title") {
-            if (root.currentSource)
-                root.sourceTopField = "app"
-            else
-                root.baseTopField = "app"
-        }
+        if (root.topField === "title")
+            root.baseTopField = "app"
     }
 
     function fieldLabel(key, fallback) {
         switch (String(key || "")) {
         case "app": return strings.t("fields.app")
         case "title": return strings.t("fields.title")
-        case "url": return strings.t("fields.url")
-        case "audible": return strings.t("fields.audible")
-        case "incognito": return strings.t("fields.incognito")
         case "domain": return strings.t("fields.domain")
         case "project": return strings.t("fields.project")
-        case "file": return strings.t("fields.file")
-        case "language": return strings.t("fields.language")
-        case "branch": return strings.t("fields.branch")
-        case "keys": return strings.t("fields.keys")
-        case "clicks": return strings.t("fields.clicks")
-        case "player": return strings.t("fields.player")
-        case "artist": return strings.t("fields.artist")
-        case "album": return strings.t("fields.album")
-        case "deck": return strings.t("fields.deck")
-        case "cards": return strings.t("fields.cards")
-        case "ease": return strings.t("fields.ease")
         }
         return String(fallback || key || "")
     }
 
     function baseDimensions() {
-        var labels = {}
-        for (var s = 0; s < root.sources.length; ++s) {
-            var src = root.sources[s] || {}
-            if (String(src.id || "") !== "focus")
-                continue
-            var dims = src.dimensions || []
-            for (var d = 0; d < dims.length; ++d) {
-                if (dims[d] && dims[d].key)
-                    labels[String(dims[d].key)]
-                        = String(dims[d].label || dims[d].key)
-            }
-        }
         var stats = root.stats
         var keys = ["app", "title"]
         if (stats && stats.domains && stats.domains.length > 0)
@@ -717,33 +558,8 @@ BarWidget {
         for (var i = 0; i < keys.length; ++i) {
             var key = keys[i]
             var items = root.baseTopItems(stats, key)
-            if (items && items.length > 0) {
-                out.push({
-                    key: key,
-                    label: root.fieldLabel(key, labels[key] || key)
-                })
-            }
-        }
-        return out
-    }
-
-    function sourceDimensions(source) {
-        var dims = source && source.dimensions ? source.dimensions : []
-        var tops = source && source.stats && source.stats.tops
-            ? source.stats.tops : {}
-        var out = []
-        for (var i = 0; i < dims.length; ++i) {
-            var dim = dims[i] || {}
-            var key = String(dim.key || "")
-            if (!key)
-                continue
-            var items = tops[key]
-            if (items && items.length > 0) {
-                out.push({
-                    key: key,
-                    label: root.fieldLabel(key, dim.label || key)
-                })
-            }
+            if (items && items.length > 0)
+                out.push({ key: key, label: root.fieldLabel(key, key) })
         }
         return out
     }
@@ -813,36 +629,6 @@ BarWidget {
         var out = []
         for (var i = 0; i < raw.length; ++i)
             out.push(root.normalizeEntry(raw[i]))
-        return out
-    }
-
-    function sourceEntries(source) {
-        var tops = source && source.stats && source.stats.tops
-            ? source.stats.tops : {}
-        var items = tops[root.topField] || []
-        var out = []
-        for (var i = 0; i < items.length; ++i)
-            out.push(root.normalizeEntry(items[i]))
-        return out
-    }
-
-    function sourceCategories(source) {
-        var breakdown = source && source.stats
-            ? source.stats.breakdown || [] : []
-        var out = []
-        for (var i = 0; i < breakdown.length; ++i) {
-            var item = breakdown[i] || {}
-            var value = Number(item.value !== undefined
-                ? item.value : item.seconds) || 0
-            if (value <= 0)
-                continue
-            out.push({
-                id: String(item.id || ""),
-                label: String(item.label || item.id || ""),
-                color: String(item.color || ""),
-                seconds: value
-            })
-        }
         return out
     }
 
@@ -1113,71 +899,6 @@ BarWidget {
                 caption: String(caption || ""),
                 valueColor: color || ""
             })
-        }
-        if (root.currentSource) {
-            var sourceTotal = Math.max(0, Number(stats.total !== undefined
-                ? stats.total : stats.total_seconds) || 0)
-            var sourceContext = root.insightContext()
-            if (sourceTotal > 0)
-                add("srcTotal", strings.t("sources.total"),
-                    root.formatValue(sourceTotal), sourceContext)
-            var dims = root.activeDimensions || []
-            for (var di = 0; di < dims.length; ++di) {
-                var dim = dims[di] || {}
-                var dkey = String(dim.key || "")
-                var items = root.dimensionNormalizedItems(dkey)
-                if (items.length === 0)
-                    continue
-                var top = items[0]
-                var topPct = sourceTotal > 0
-                    ? Math.round(Number(top.seconds) / sourceTotal * 100)
-                    : 0
-                add("srcDim:" + dkey, String(dim.label || dkey),
-                    Format.safeText(top.app || "", 20),
-                    root.formatValue(top.seconds) + " · "
-                        + root.fmtNum(topPct) + "%")
-            }
-            var metrics = stats.metrics || []
-            for (var mi = 0; mi < metrics.length; ++mi) {
-                var metric = metrics[mi] || {}
-                if (!metric.key)
-                    continue
-                var mval = metric.mode === "avg"
-                    ? Number(metric.value || 0).toFixed(1)
-                    : root.fmtNum(Number(metric.value) || 0)
-                add("srcMetric:" + String(metric.key),
-                    root.fieldLabel(metric.key, metric.label),
-                    mval,
-                    metric.mode === "avg"
-                        ? strings.t("sources.metricAverage")
-                        : strings.t("sources.metricTotal"))
-            }
-            if (stats.peak_hour !== null
-                    && stats.peak_hour !== undefined) {
-                var peakVal = stats.hours
-                    ? Number(stats.hours[stats.peak_hour]) || 0 : 0
-                add("srcPeak", strings.t("insights.peakHour"),
-                    Format.hourLabel(stats.peak_hour),
-                    sourceTotal > 0 ? root.formatValue(peakVal)
-                        : sourceContext)
-            }
-            var sourceBreakdown = root.categories || []
-            if (sourceBreakdown.length > 0) {
-                var topArc = root.sunburstParents.length > 0
-                    ? root.sunburstParents[0] : sourceBreakdown[0]
-                var topValue = Number(topArc.seconds) || 0
-                var topPct = sourceTotal > 0
-                    ? Math.round(topValue / sourceTotal * 100) : 0
-                add("srcBreakdown", root.viewLabel("categories"),
-                    Format.safeText(root.categoryLabelFor(topArc), 20),
-                    root.formatValue(topValue) + " · "
-                        + root.fmtNum(topPct) + "%")
-            }
-            var sourceEntries = root.entries || []
-            if (sourceEntries.length > 1)
-                add("srcDistinct", strings.t("sources.distinct"),
-                    root.fmtNum(sourceEntries.length), sourceContext)
-            return out
         }
         var context = root.insightContext()
         var total = Math.max(0, Number(stats.total_seconds) || 0)
@@ -2091,34 +1812,6 @@ BarWidget {
                     }
                 }
 
-                RowLayout {
-                    visible: root.sources.length > 1
-                    width: parent.width
-                    spacing: Style.space(6)
-
-                    SectionTitle {
-                        Layout.alignment: Qt.AlignVCenter
-                        text: strings.t("panel.source")
-                    }
-                    Dropdown {
-                        id: sourceDropdown
-                        Layout.fillWidth: true
-                        Layout.alignment: Qt.AlignVCenter
-                        height: Style.space(24)
-                        rowHeight: Style.space(24)
-                        showLabel: false
-                        label: ""
-                        value: root.activeSourceId
-                        options: root.sourceOptions
-                        foreground: root.textColor
-                        background: Commons.Color.popups.background
-                        fontFamily: Style.font.family
-                        onChanged: function(value) {
-                            root.selectSource(value)
-                        }
-                    }
-                }
-
                 Item {
                     id: chartWrapper
                     width: parent.width
@@ -2808,13 +2501,9 @@ BarWidget {
                                 z: 2
                                 anchors.centerIn: sunburstCanvas
                                 width: Math.max(totalText.implicitWidth,
-                                    root.currentSource ? subText.implicitWidth
-                                        : scoreBox.width)
+                                    scoreBox.width)
                                 height: totalText.implicitHeight + 1
-                                    + (root.currentSource
-                                        ? (subText.visible
-                                            ? subText.implicitHeight : 0)
-                                        : scoreBox.height)
+                                    + scoreBox.height
 
                                 Text {
                                     id: totalText
@@ -2828,24 +2517,8 @@ BarWidget {
                                     font.bold: true
                                 }
 
-                                Text {
-                                    id: subText
-                                    anchors.top: totalText.bottom
-                                    anchors.topMargin: 1
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    visible: root.currentSource !== null
-                                        && root.activeUnitLabel.length > 0
-                                    textFormat: Text.PlainText
-                                    text: root.activeUnitLabel
-                                    color: root.dimText
-                                    font.family: Style.font.family
-                                    font.pixelSize: Style.font.caption
-                                    font.bold: true
-                                }
-
                                 Item {
                                     id: scoreBox
-                                    visible: root.currentSource === null
                                     anchors.top: totalText.bottom
                                     anchors.topMargin: 1
                                     anchors.horizontalCenter: parent.horizontalCenter

@@ -11,10 +11,7 @@ from datetime import date, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 
-import mock_sources
-
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "report.json"
-SOURCES = Path(__file__).resolve().parent / "fixtures" / "sources.json"
 
 APPS = [
     ("herdr-app", "AI>Coding Agents", "AI>Coding Agents", "#bb9af7",
@@ -1085,7 +1082,6 @@ def mock_bar_segments(key, total_seconds):
 def main(argv):
     view, anchor_arg, select_start, select_end, plan_key = parse_args(argv)
     fixture = json.loads(FIXTURE.read_text())
-    catalog = json.loads(SOURCES.read_text())
     today = date.fromisoformat(fixture["date"])
     anchor = anchor_arg or today
     now_hour = (int(fixture["now_ms"]) - int(fixture["day_start_ms"])) // 3_600_000
@@ -1158,17 +1154,6 @@ def main(argv):
         )
     else:
         fixture["selection"] = None
-    events_data = json.loads(mock_sources.EVENTS.read_text())
-    fixture["sources"] = mock_sources.build_sources(
-        catalog,
-        events_data,
-        today,
-        int(fixture["now_ms"]),
-        int(fixture["day_start_ms"]),
-        view,
-        anchor,
-        fixture.get("selection"),
-    )
     print(json.dumps(fixture, separators=(",", ":")))
 
 
