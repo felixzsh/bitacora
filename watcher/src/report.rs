@@ -99,11 +99,20 @@ pub struct WeekOut {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct ChartSegment {
+    pub id: String,
+    pub label: String,
+    pub color: String,
+    pub seconds: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct ChartBar {
     pub date: String,
     pub seconds: f64,
     pub is_current: bool,
     pub is_future: bool,
+    pub segments: Vec<ChartSegment>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -469,6 +478,9 @@ pub fn build_chart(
         View::Month => (end_date - start_date).num_days().max(1) as usize,
     };
     let mut buckets = vec![0i64; count];
+    // Per-bucket category totals: category id -> (label, color, ms).
+    let mut bucket_cats: Vec<HashMap<String, (String, String, i64)>> =
+        (0..count).map(|_| HashMap::new()).collect();
 
     let mask = AfkMask::from_events(afk_events);
 
@@ -485,7 +497,8 @@ pub fn build_chart(
             continue;
         }
         let (app, title) = window_data(ev);
-        let (_, _, _, ignore) = cfg.categories.info(cfg.categories.classify(&app, &title));
+        let cat_idx = cfg.categories.classify(&app, &title);
+        let (cat_id, cat_label, cat_color, ignore) = cfg.categories.info(cat_idx);
         if ignore {
             continue;
         }
@@ -506,6 +519,12 @@ pub fn build_chart(
                         let step = (3_600_000 - ms_into_hour).max(1).min(pe - cur);
                         if hour < count {
                             buckets[hour] += step;
+                            let entry = bucket_cats[hour]
+                                .entry(cat_id.to_string())
+                                .or_insert_with(|| {
+                                    (cat_label.to_string(), cat_color.to_string(), 0)
+                                });
+                            entry.2 += step;
                         }
                         cur += step;
                     }
@@ -514,7 +533,14 @@ pub fn build_chart(
                     for (date, s2, e2) in split_by_day(ps, pe) {
                         let idx = (date - start_date).num_days();
                         if idx >= 0 && (idx as usize) < count {
-                            buckets[idx as usize] += e2 - s2;
+                            let bucket = idx as usize;
+                            buckets[bucket] += e2 - s2;
+                            let entry = bucket_cats[bucket]
+                                .entry(cat_id.to_string())
+                                .or_insert_with(|| {
+                                    (cat_label.to_string(), cat_color.to_string(), 0)
+                                });
+                            entry.2 += e2 - s2;
                         }
                     }
                 }
@@ -540,11 +566,33 @@ pub fn build_chart(
                 )
             }
         };
+        let mut segments: Vec<ChartSegment> = bucket_cats[i]
+            .iter()
+            .filter_map(|(id, (label, color, ms))| {
+                let seconds = secs(*ms);
+                if seconds <= 0.0 {
+                    return None;
+                }
+                Some(ChartSegment {
+                    id: id.clone(),
+                    label: label.clone(),
+                    color: color.clone(),
+                    seconds,
+                })
+            })
+            .collect();
+        segments.sort_by(|a, b| {
+            b.seconds
+                .partial_cmp(&a.seconds)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.id.cmp(&b.id))
+        });
         bars.push(ChartBar {
             date: date_str(date),
             seconds: secs(buckets[i]),
             is_current: now_ms >= s && now_ms < e,
             is_future: s > now_ms,
+            segments,
         });
     }
     let total_ms: i64 = buckets.iter().sum();
@@ -1313,6 +1361,11 @@ mod tests {
         assert!(chart.bars[15].is_current);
         assert!(chart.bars[16].is_future);
         assert!(!chart.bars[10].is_current);
+        assert_eq!(chart.bars[10].segments.len(), 1);
+        assert_eq!(chart.bars[10].segments[0].id, "dev");
+        assert_eq!(chart.bars[10].segments[0].color, "#7aa2f7");
+        assert_eq!(chart.bars[10].segments[0].seconds, 1800.0);
+        assert!(chart.bars[11].segments.is_empty());
         assert_eq!(chart.total_seconds, 3600.0);
     }
 
@@ -1330,6 +1383,10 @@ mod tests {
         assert!(chart.bars[2].is_current);
         assert!(chart.bars[3].is_future);
         assert_eq!(chart.bars[3].seconds, 0.0);
+        assert_eq!(chart.bars[0].segments.len(), 1);
+        assert_eq!(chart.bars[0].segments[0].id, "dev");
+        assert_eq!(chart.bars[0].segments[0].seconds, 3600.0);
+        assert!(chart.bars[3].segments.is_empty());
         assert!(chart.bars[6].is_future);
     }
 

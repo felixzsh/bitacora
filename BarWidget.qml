@@ -6,7 +6,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "js/Format.js" as Format
 import "js/Sunburst.js" as Sunburst
-import "js/Timeline.js" as Timeline
+import "js/Chart.js" as Chart
 import "js/Insights.js" as Insights
 
 // Bar widget + popup panel for Focustime.
@@ -98,6 +98,67 @@ BarWidget {
     property var previewReport: null
     readonly property var today: root.report && root.report.today
         ? root.report.today : null
+    readonly property var plan: root.report && root.report.plan
+        ? root.report.plan : null
+    readonly property var planSessions: root.plan && root.plan.sessions
+        ? root.plan.sessions : []
+    readonly property var planActive: root.plan && root.plan.active
+        ? root.plan.active : null
+    readonly property var planSession: {
+        if (root.planSessions.length > 0)
+            return root.planSessions[root.planSessions.length - 1]
+        return root.planActive
+    }
+    readonly property bool planAvailable: root.currentSource === null
+        && !!root.planSession && root.planSession.blocks
+        && root.planSession.blocks.length > 0
+    readonly property var planBlock: {
+        if (!root.planActive || !root.planActive.blocks)
+            return null
+        for (var i = 0; i < root.planActive.blocks.length; ++i) {
+            var block = root.planActive.blocks[i]
+            if (block && String(block.status || "") === "active")
+                return block
+        }
+        return null
+    }
+    readonly property string planBarTitleText: root.planActive
+        ? Format.safeText(root.planActive.name || "", 400) : ""
+    readonly property string planBarBlockText: root.planBlock
+        ? Format.safeText(root.planBlock.name || "", 400) : ""
+    property bool planBarShowBlock: false
+    readonly property string planBarText: root.planBarShowBlock
+            && root.planBarBlockText !== ""
+        ? root.planBarBlockText : root.planBarTitleText
+    readonly property bool showPlanBar: root.planBarText !== ""
+        && !root.iconOnly && !root.vertical
+    readonly property bool planBarAlternates: root.showPlanBar
+        && root.planBarTitleText !== "" && root.planBarBlockText !== ""
+        && root.planBarBlockText !== root.planBarTitleText
+    readonly property real planBarMaxWidth: Style.space(380)
+    readonly property real planBarWidth: {
+        if (!root.showPlanBar)
+            return -1
+        var textWidth = Math.max(planTitleMetrics.advanceWidth,
+            planBlockMetrics.advanceWidth)
+        var natural = Style.spaceReal(8.5) * 2
+            + planGlyphMetrics.advanceWidth + Style.space(6)
+            + textWidth + 2
+        return Math.min(root.planBarMaxWidth,
+            Math.max(Style.space(48), natural))
+    }
+    onShowPlanBarChanged: {
+        if (root.showPlanBar)
+            return
+        if (planBarSwapAnim)
+            planBarSwapAnim.stop()
+        root.planBarShowBlock = false
+        if (planBarTextItem)
+            planBarTextItem.opacity = 1
+    }
+    // When a plan block is clicked, remember the selection to restore it.
+    property double planReturnStartMs: -1
+    property double planReturnEndMs: -1
     // Set by clicking a sunburst arc; filters the ranked list only.
     property string categoryFilter: ""
     // Set by clicking an app row; switches the right column to Top titles.
@@ -153,12 +214,10 @@ BarWidget {
                 value: "categories",
                 label: root.viewLabel("categories")
             })
-        if (root.activeUnit === "duration" && root.timelineStats
-                && root.timelineStats.segments
-                && root.timelineStats.segments.length > 0)
+        if (root.planAvailable)
             out.push({
-                value: "timeline",
-                label: root.viewLabel("timeline")
+                value: "plan",
+                label: root.viewLabel("plan")
             })
         return out
     }
@@ -247,30 +306,20 @@ BarWidget {
     readonly property real ringOuterThickness: Style.space(15)
     readonly property real ringInnerThickness: Style.space(17)
     readonly property real ringGap: Style.space(3)
-    readonly property real timelineContentHeight: Style.space(288)
+    readonly property real chartPlotHeight: Style.space(72)
+    readonly property var chartStacks: {
+        var out = []
+        for (var i = 0; i < root.chartBars.length; ++i) {
+            out.push(Chart.stack(root.chartBars[i], root.chartMax,
+                root.chartPlotHeight, Commons.Color.accent))
+        }
+        return out
+    }
     readonly property var sunburstModel: Sunburst.build(
         root.categories, Commons.Color.accent)
     readonly property var sunburstParents: root.sunburstModel.parents
     readonly property bool sunburstVisible: root.statsTotal > 0
         && root.sunburstParents.length > 0
-    readonly property bool hourSelectionActive: {
-        if (!root.service || !root.selection || !root.selection.day)
-            return false
-        var day = root.selection.day
-        return root.service.selectionStartMs > Number(day.start_ms || 0)
-            || root.service.selectionEndMs < Number(day.end_ms || 0)
-    }
-    // Timeline keeps the full selected day even when a narrower hour range
-    // is selected for the app/title lists.
-    readonly property var timelineStats: root.selection && root.selection.day
-        ? root.selection.day : root.stats
-    readonly property var timelineModel: Timeline.build(
-        root.timelineStats && root.timelineStats.segments
-            ? root.timelineStats.segments : [],
-        root.timelineStats && root.timelineStats.categories
-            ? root.timelineStats.categories : (root.categories || []),
-        root.hourSelectionActive ? "" : root.activeCategory,
-        Commons.Color.accent)
     readonly property string activeCategory: {
         if (!root.categoryFilter)
             return ""
@@ -393,8 +442,8 @@ BarWidget {
         }
         if (value === "categories")
             return strings.t("panel.categories")
-        if (value === "timeline")
-            return strings.t("panel.dayByHour")
+        if (value === "plan")
+            return strings.t("panel.plan")
         return String(value || "")
     }
 
@@ -774,91 +823,87 @@ BarWidget {
         return root.chartBarValue(bar) > 0 ? 0.52 : 0.22
     }
 
-    function timelineDayRange() {
-        var day = root.selection && root.selection.day
-            ? root.selection.day : null
-        if (day && Number(day.start_ms) > 0 && Number(day.end_ms) > 0)
-            return { start: Number(day.start_ms), end: Number(day.end_ms) }
-        var base = -1
-        if (root.service && root.service.selectionStartMs >= 0)
-            base = Number(root.service.selectionStartMs)
-        else if (root.report && Number(root.report.day_start_ms) > 0)
-            base = Number(root.report.day_start_ms)
-        var d = base >= 0 ? new Date(base) : new Date()
-        d.setHours(0, 0, 0, 0)
-        return {
-            start: d.getTime(),
-            end: new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1,
-                0, 0, 0, 0).getTime()
+    function chartSegmentOpacity(seg, barIndex, segIndex) {
+        var bar = root.chartBars[barIndex]
+        if (!bar || !seg)
+            return 0
+        if (bar.is_future === true)
+            return 0.16
+        var hovered = chartArea.hoveredIndex === barIndex
+            ? chartArea.hoveredSegment : -1
+        if (hovered >= 0)
+            return segIndex === hovered ? 1 : 0.42
+        var selected = root.isBarSelected(bar, barIndex)
+        var active = root.activeCategory
+        if (active.length > 0) {
+            if (!Chart.matchesFilter(seg.id, active))
+                return 0.20
+            return selected ? 1 : 0.85
         }
+        return selected ? 1
+            : (chartArea.hoveredIndex === barIndex ? 0.82 : 0.68)
     }
 
-    function timelineHourRange(hour) {
-        var day = root.timelineDayRange()
-        var base = new Date(day.start)
-        var h = Math.max(0, Math.min(23, Number(hour) || 0))
-        return {
-            start: new Date(base.getFullYear(), base.getMonth(),
-                base.getDate(), h, 0, 0, 0).getTime(),
-            end: new Date(base.getFullYear(), base.getMonth(),
-                base.getDate(), h + 1, 0, 0, 0).getTime()
-        }
+    function planBlockRange(block) {
+        if (!block)
+            return null
+        var start = Number(block.started_ms || 0)
+        var end = block.ended_ms
+            ? Number(block.ended_ms)
+            : Number(root.report && root.report.now_ms || 0)
+        if (start <= 0 || end <= start)
+            return null
+        return { start: start, end: end }
     }
 
-    function timelineSelectionMatches(hour, category) {
-        if (!root.service || root.service.selectionStartMs < 0)
+    function isPlanBlockSelected(block) {
+        if (!root.service)
             return false
-        var range = root.timelineHourRange(hour)
+        var range = root.planBlockRange(block)
+        if (!range || root.service.selectionStartMs < 0)
+            return false
+        if (block.ended_ms)
+            return root.service.selectionStartMs === range.start
+                && root.service.selectionEndMs === range.end
         return root.service.selectionStartMs === range.start
-            && root.service.selectionEndMs === range.end
-            && String(root.categoryFilter || "") === String(category || "")
     }
 
-    function toggleTimelineSelection(hour, category) {
-        if (!root.service || hour < 0)
+    function togglePlanBlock(block) {
+        if (!root.service)
             return
-        var cat = String(category || "")
-        if (root.timelineSelectionMatches(hour, cat)) {
-            root.clearTimelineSelection()
+        var range = root.planBlockRange(block)
+        if (!range)
+            return
+        if (root.isPlanBlockSelected(block)) {
+            var backStart = root.planReturnStartMs
+            var backEnd = root.planReturnEndMs
+            root.planReturnStartMs = -1
+            root.planReturnEndMs = -1
+            if (backStart >= 0 && backEnd > backStart
+                    && backStart !== range.start)
+                root.service.selectRange(backStart, backEnd)
+            else
+                root.service.clearSelection()
             return
         }
-        var range = root.timelineHourRange(hour)
-        if (range.start < 0 || range.end <= range.start)
-            return
-        root.categoryFilter = cat
+        if (root.service.selectionStartMs >= 0) {
+            root.planReturnStartMs = root.service.selectionStartMs
+            root.planReturnEndMs = root.service.selectionEndMs
+        }
+        root.categoryFilter = ""
+        root.appFilter = ""
+        root.appFilterColor = ""
         root.service.selectRange(range.start, range.end)
     }
 
-    function clearTimelineSelection() {
-        if (!root.service)
-            return
-        var day = root.selection && root.selection.day
-            ? root.selection.day : null
-        root.categoryFilter = ""
-        var todayStart = root.report && Number(root.report.day_start_ms) > 0
-            ? Number(root.report.day_start_ms) : -1
-        if (day && Number(day.start_ms) > 0
-                && Number(day.start_ms) !== todayStart) {
-            root.service.selectRange(Number(day.start_ms),
-                Number(day.end_ms))
-        } else {
-            root.service.clearSelection()
-        }
-    }
-
-    function timelineTooltipText(info) {
-        if (!info || !info.slice || !info.row)
+    function planBlockTimeText(block) {
+        if (!block)
             return ""
-        var slice = info.slice
-        var row = info.row
-        var pct = Number(row.seconds) > 0
-            ? Math.round(slice.seconds / row.seconds * 100) : 0
-        var lines = [Format.hourShort(info.hour) + ":00 – "
-            + Format.hourShort((info.hour + 1) % 24) + ":00"]
-        lines.push(Format.safeText(slice.label, 36))
-        lines.push(root.formatValue(slice.seconds) + " · "
-            + root.fmtNum(pct) + "%")
-        return lines.join("\n")
+        var planned = Number(block.planned_seconds || 0)
+        if (String(block.status || "") === "pending")
+            return root.fmtDuration(planned)
+        return root.fmtDuration(Number(block.actual_seconds || 0))
+            + "/" + root.fmtDuration(planned)
     }
 
     function insightContext() {
@@ -1115,15 +1160,18 @@ BarWidget {
             + root.fmtNum(pct) + "%"
     }
 
+    function chartBarPeriodText(bar, index) {
+        if (root.chartView === "day")
+            return Format.hourShort(index) + ":00 – "
+                + Format.hourShort((index + 1) % 24) + ":00"
+        return Format.dateLabel(bar ? bar.date : "",
+            Qt.locale(I18n.formatLocale))
+    }
+
     function chartTooltipText(bar, index) {
         if (!bar)
             return ""
-        var label
-        if (root.chartView === "day")
-            label = Format.hourShort(index) + ":00 – "
-                + Format.hourShort((index + 1) % 24) + ":00"
-        else
-            label = Format.dateLabel(bar.date, Qt.locale(I18n.formatLocale))
+        var label = root.chartBarPeriodText(bar, index)
         var amount = root.chartBarValue(bar)
         var value
         if (amount <= 0 && bar.is_future === true)
@@ -1133,6 +1181,21 @@ BarWidget {
         else
             value = root.formatValue(amount)
         return label + "\n" + value
+    }
+
+    function chartSegmentTooltipText(bar, index, segmentIndex) {
+        var stack = root.chartStacks[index]
+        var seg = stack && stack.segments
+            ? stack.segments[segmentIndex] : null
+        if (!seg)
+            return root.chartTooltipText(bar, index)
+        var total = root.chartBarValue(bar)
+        var pct = total > 0 ? Math.round(seg.seconds / total * 100) : 0
+        var lines = [root.chartBarPeriodText(bar, index)]
+        lines.push(Format.safeText(seg.label || seg.id, 40))
+        lines.push(root.formatValue(seg.seconds) + " · "
+            + root.fmtNum(pct) + "%")
+        return lines.join("\n")
     }
 
     function parseLocalDay(dateStr) {
@@ -1173,7 +1236,14 @@ BarWidget {
             && root.barEndMs(bar, index) === root.service.selectionEndMs
     }
 
-    function toggleBarSelection(index) {
+    function clearChartSelection() {
+        if (!root.service)
+            return
+        root.categoryFilter = ""
+        root.service.clearSelection()
+    }
+
+    function toggleChartSelection(index, segmentIndex) {
         if (!root.service || index < 0 || index >= root.chartBars.length)
             return
         var bar = root.chartBars[index]
@@ -1181,11 +1251,27 @@ BarWidget {
         var e = root.barEndMs(bar, index)
         if (s < 0 || e <= s)
             return
-        if (root.service.selectionStartMs === s
-                && root.service.selectionEndMs === e)
-            root.service.clearSelection()
-        else
+        var rangeMatches = root.service.selectionStartMs === s
+            && root.service.selectionEndMs === e
+        var stack = root.chartStacks[index]
+        var seg = segmentIndex >= 0 && stack && stack.segments
+            ? stack.segments[segmentIndex] : null
+        if (!seg) {
+            if (rangeMatches && String(root.categoryFilter || "") === "") {
+                root.clearChartSelection()
+                return
+            }
+            root.categoryFilter = ""
             root.service.selectRange(s, e)
+            return
+        }
+        var cat = String(seg.id || "")
+        if (rangeMatches && String(root.categoryFilter || "") === cat) {
+            root.clearChartSelection()
+            return
+        }
+        root.categoryFilter = cat
+        root.service.selectRange(s, e)
     }
 
     function colorFor(hex, fallback) {
@@ -1273,14 +1359,15 @@ BarWidget {
         if (root.service && (root.service.error || root.setupFailed)
                 && !root.report)
             return strings.t("tooltip.error")
-        var total = root.fmtDuration(root.todayTotal)
-        var c = root.report && root.report.current ? root.report.current : null
-        if (c && c.app) {
-            var app = Format.safeText(c.app, 40)
-            var label = Format.safeText(c.label || c.category || "", 30)
-            return strings.t("tooltip.current").arg(app).arg(label).arg(total)
+        if (root.planActive) {
+            var planName = Format.safeText(root.planActive.name || "", 120)
+            var blockName = root.planBlock
+                ? Format.safeText(root.planBlock.name || "", 200) : ""
+            return blockName
+                ? planName + "\n" + blockName : planName
         }
-        return strings.t("tooltip.today").arg(total)
+        return strings.t("tooltip.today")
+            .arg(root.fmtDuration(root.todayTotal))
     }
 
     component SectionTitle: Text {
@@ -1428,6 +1515,57 @@ BarWidget {
         }
     }
 
+    TextMetrics {
+        id: planGlyphMetrics
+        font.family: root.bar && root.bar.fontFamily
+            ? root.bar.fontFamily : Style.font.family
+        font.pixelSize: Style.font.body
+        text: root.glyph
+    }
+    TextMetrics {
+        id: planTitleMetrics
+        font.family: root.bar && root.bar.fontFamily
+            ? root.bar.fontFamily : Style.font.family
+        font.pixelSize: Style.font.body
+        text: root.showPlanBar ? root.planBarTitleText : ""
+    }
+    TextMetrics {
+        id: planBlockMetrics
+        font.family: root.bar && root.bar.fontFamily
+            ? root.bar.fontFamily : Style.font.family
+        font.pixelSize: Style.font.body
+        text: root.showPlanBar ? root.planBarBlockText : ""
+    }
+
+    Timer {
+        id: planBarSwapTimer
+        interval: 12000
+        repeat: true
+        running: root.planBarAlternates
+        onTriggered: planBarSwapAnim.restart()
+    }
+
+    SequentialAnimation {
+        id: planBarSwapAnim
+        NumberAnimation {
+            target: planBarTextItem
+            property: "opacity"
+            to: 0
+            duration: 220
+            easing.type: Easing.InOutQuad
+        }
+        ScriptAction {
+            script: root.planBarShowBlock = !root.planBarShowBlock
+        }
+        NumberAnimation {
+            target: planBarTextItem
+            property: "opacity"
+            to: 1
+            duration: 260
+            easing.type: Easing.InOutQuad
+        }
+    }
+
     implicitWidth: button.implicitWidth
     implicitHeight: button.implicitHeight
 
@@ -1435,10 +1573,59 @@ BarWidget {
         id: button
         anchors.fill: parent
         bar: root.bar
-        text: root.iconOnly
+        labelVisible: !root.showPlanBar
+        hasVisualContent: true
+        text: root.showPlanBar ? "" : (root.iconOnly
             ? root.glyph
-            : root.glyph + " " + root.label
+            : root.glyph + " " + root.label)
+        fixedWidth: root.showPlanBar ? root.planBarWidth : -1
         tooltipText: root.tooltipText
+
+        Item {
+            id: planBar
+            visible: root.showPlanBar
+            anchors.fill: parent
+            anchors.leftMargin: button.scaledHorizontalMargin
+            anchors.rightMargin: button.scaledHorizontalMargin
+
+            Text {
+                id: planBarGlyph
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: root.glyph
+                color: button.foreground
+                font.family: button.fontFamily
+                font.pixelSize: button.fontSize
+                renderType: Text.NativeRendering
+            }
+
+            Item {
+                id: planBarClip
+                anchors.left: planBarGlyph.right
+                anchors.leftMargin: Style.space(6)
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                clip: true
+
+                Text {
+                    id: planBarTextItem
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
+                    text: root.planBarText
+                    color: button.foreground
+                    font.family: button.fontFamily
+                    font.pixelSize: button.fontSize
+                    renderType: Text.NativeRendering
+                    elide: Text.ElideRight
+                    opacity: 1
+                }
+            }
+        }
+
         onPressed: function (b) {
             if (b === Qt.RightButton) {
                 root.syncSetting("iconOnly", !root.iconOnly)
@@ -1670,6 +1857,25 @@ BarWidget {
                         : -1
                     readonly property var hoveredBar: hoveredIndex >= 0
                         ? root.chartBars[hoveredIndex] : null
+                    readonly property int hoveredSegment: {
+                        if (hoveredIndex < 0 || !chartMouse.containsMouse)
+                            return -1
+                        var stack = root.chartStacks[hoveredIndex]
+                        if (!stack || !stack.segments)
+                            return -1
+                        var barX = hoveredIndex * (barWidth
+                            + root.chartSpacing)
+                        return Chart.hit(stack.segments,
+                            chartMouse.mouseX - barX, chartMouse.mouseY,
+                            barWidth)
+                    }
+                    readonly property var hoveredSegmentData:
+                        hoveredIndex >= 0 && hoveredSegment >= 0
+                            ? (root.chartStacks[hoveredIndex]
+                                && root.chartStacks[hoveredIndex].segments
+                                ? root.chartStacks[hoveredIndex]
+                                    .segments[hoveredSegment] : null)
+                            : null
                     readonly property int selectedIndex: {
                         if (!root.service || root.service.selectionStartMs < 0)
                             return -1
@@ -1694,6 +1900,7 @@ BarWidget {
 
                     Rectangle {
                         visible: chartArea.hoveredIndex >= 0
+                            && chartArea.hoveredSegment < 0
                         x: chartArea.hoveredIndex * (chartArea.barWidth
                             + root.chartSpacing) - 1
                         y: -Style.space(2)
@@ -1711,45 +1918,85 @@ BarWidget {
                         Repeater {
                             model: root.chartBars
                             Column {
+                                id: chartBarColumn
+                                property int barIndex: index
                                 width: chartArea.barWidth
                                 spacing: Style.space(3)
 
                                 Item {
+                                    id: chartBarPlot
                                     width: parent.width
-                                    height: Style.space(46)
+                                    height: root.chartPlotHeight
+                                    readonly property int barIndex:
+                                        parent.barIndex
+                                    readonly property var stack:
+                                        root.chartStacks[barIndex]
+                                            || { segments: [], height: 0 }
 
                                     Rectangle {
+                                        visible: chartBarPlot.stack.height <= 0
                                         anchors.bottom: parent.bottom
                                         width: parent.width
-                                        height: root.chartMax > 0
-                                            ? Math.max(Style.space(2),
-                                                parent.height
-                                                    * root.chartBarValue(modelData)
-                                                    / root.chartMax)
-                                            : Style.space(2)
-                                        radius: Math.min(Style.space(2), width / 2)
+                                        height: Style.space(2)
+                                        radius: Math.min(Style.space(2),
+                                            width / 2)
                                         color: Commons.Color.accent
-                                        opacity: root.isBarSelected(modelData, index)
+                                        opacity: root.isBarSelected(
+                                                modelData,
+                                                chartBarPlot.barIndex)
                                             ? 1.0
                                             : root.chartBarOpacity(modelData)
                                     }
+
+                                    Repeater {
+                                        model: chartBarPlot.stack.segments
+                                        Rectangle {
+                                            x: 0
+                                            y: modelData.y
+                                            width: chartBarPlot.width
+                                            height: modelData.height
+                                            radius: 0
+                                            color: modelData.color
+                                            opacity: root.chartSegmentOpacity(
+                                                modelData,
+                                                chartBarPlot.barIndex, index)
+                                        }
+                                    }
                                 }
                                 Text {
-                                    visible: root.showChartBarLabel(modelData, index)
+                                    visible: root.showChartBarLabel(
+                                        modelData, chartBarColumn.barIndex)
                                     width: parent.width
                                     horizontalAlignment: Text.AlignHCenter
                                     textFormat: Text.PlainText
-                                    text: root.chartBarLabel(modelData, index)
-                                    color: root.isBarSelected(modelData, index)
+                                    text: root.chartBarLabel(modelData,
+                                        chartBarColumn.barIndex)
+                                    color: root.isBarSelected(modelData,
+                                            chartBarColumn.barIndex)
                                         ? root.textColor : root.dimText
                                     font.family: Style.font.family
                                     font.pixelSize: root.chartView === "month"
                                         ? Math.max(8, Style.font.caption - 1)
                                         : Style.font.caption
-                                    font.bold: root.isBarSelected(modelData, index)
+                                    font.bold: root.isBarSelected(modelData,
+                                        chartBarColumn.barIndex)
                                 }
                             }
                         }
+                    }
+
+                    Rectangle {
+                        visible: chartArea.hoveredSegmentData !== null
+                        x: chartArea.hoveredIndex * (chartArea.barWidth
+                            + root.chartSpacing)
+                        y: chartArea.hoveredSegmentData
+                            ? chartArea.hoveredSegmentData.y : 0
+                        width: chartArea.barWidth
+                        height: chartArea.hoveredSegmentData
+                            ? chartArea.hoveredSegmentData.height : 0
+                        color: Util.alpha(root.textColor, 0.16)
+                        border.width: 1
+                        border.color: Util.alpha(root.textColor, 0.40)
                     }
 
                     Canvas {
@@ -1760,7 +2007,7 @@ BarWidget {
                             + chartArea.barWidth / 2 - width / 2
                         y: -Style.space(2)
                         width: 1
-                        height: Style.space(46) + Style.space(4)
+                        height: root.chartPlotHeight + Style.space(4)
                         opacity: 0.42
                         onPaint: {
                             var ctx = getContext("2d")
@@ -1786,7 +2033,9 @@ BarWidget {
                         hoverEnabled: true
                         cursorShape: root.service
                             ? Qt.PointingHandCursor : Qt.ArrowCursor
-                        onClicked: root.toggleBarSelection(chartArea.hoveredIndex)
+                        onClicked: root.toggleChartSelection(
+                            chartArea.hoveredIndex,
+                            chartArea.hoveredSegment)
                     }
 
                     PanelToolTip {
@@ -1798,8 +2047,14 @@ BarWidget {
                                 - width / 2))
                         y: -height - Style.space(6)
                         text: chartArea.hoveredBar
-                            ? root.chartTooltipText(chartArea.hoveredBar,
-                                chartArea.hoveredIndex)
+                            ? (chartArea.hoveredSegment >= 0
+                                ? root.chartSegmentTooltipText(
+                                    chartArea.hoveredBar,
+                                    chartArea.hoveredIndex,
+                                    chartArea.hoveredSegment)
+                                : root.chartTooltipText(
+                                    chartArea.hoveredBar,
+                                    chartArea.hoveredIndex))
                             : ""
                     }
                 }
@@ -1837,8 +2092,10 @@ BarWidget {
 
                 Item {
                     id: vizRow
-                    visible: root.statsTotal > 0 &&
-                        (root.activeViews.length > 0
+                    visible: (root.statsTotal > 0
+                            || (root.viewMode === "plan"
+                                && root.planAvailable))
+                        && (root.activeViews.length > 0
                             || root.topOptions.length > 0)
                     width: parent.width
                     readonly property real gap: Style.space(12)
@@ -1857,13 +2114,28 @@ BarWidget {
                             text: Format.safeText(root.appFilter, 18)
                         }
 
+                        SegmentButton {
+                            id: planHeaderNext
+                            visible: root.viewMode === "plan"
+                                && !!root.planSession
+                                && root.planSession.is_active
+                            x: vizRow.columnWidth - Style.space(6)
+                                - implicitWidth
+                            anchors.verticalCenter: parent.verticalCenter
+                            label: root.service && root.service.planBusy
+                                ? "…" : strings.t("panel.planNext")
+                            selected: true
+                            onActivated: if (root.service)
+                                root.service.planNext()
+                        }
+
                         Dropdown {
                             id: viewDropdown
                             visible: root.activeViews.length > 0
                             x: 0
                             anchors.verticalCenter: parent.verticalCenter
                             width: Math.min(vizRow.columnWidth,
-                                Style.space(160))
+                                Style.space(112))
                             height: Style.space(24)
                             rowHeight: Style.space(24)
                             showLabel: false
@@ -2448,56 +2720,49 @@ BarWidget {
                     }
 
                     Item {
-                        id: timelineView
-                        visible: root.viewMode === "timeline"
+                        id: planView
+                        visible: root.viewMode === "plan"
+                            && root.planAvailable
                         x: 0
                         y: titlesRow.height + Style.space(6)
                         width: vizRow.columnWidth
                         height: root.ringSize
-                        readonly property real labelWidth: Style.space(22)
-                        readonly property real topPad: Style.space(2)
-                        readonly property real bottomPad: Style.space(2)
-                        readonly property real barGap: Style.space(3)
-                        readonly property real contentHeight: root.timelineContentHeight
-                        readonly property real barsWidth: Math.max(1,
-                            width - Style.space(6))
-                        readonly property real rowHeight: Math.max(1,
-                            (contentHeight - topPad - bottomPad) / 24)
-                        readonly property var hoveredSlice: {
-                            if (!timelineMouse.containsMouse)
-                                return null
-                            return Timeline.sliceAt(root.timelineModel,
-                                timelineMouse.mouseX, timelineMouse.mouseY,
-                                barsWidth, contentHeight, labelWidth,
-                                topPad, bottomPad)
-                        }
-                        readonly property int hoveredHour: hoveredSlice
-                            ? hoveredSlice.hour : -1
-                        readonly property int hoveredSliceIndex: hoveredSlice
-                            ? hoveredSlice.index : -1
-                        readonly property int selectedHour: {
-                            if (!root.hourSelectionActive || !root.service)
-                                return -1
-                            var day = new Date(root.timelineDayRange().start)
-                            var sel = new Date(
-                                root.service.selectionStartMs)
-                            if (sel.getFullYear() !== day.getFullYear()
-                                    || sel.getMonth() !== day.getMonth()
-                                    || sel.getDate() !== day.getDate())
-                                return -1
-                            return sel.getHours()
-                        }
-                        readonly property string selectedCategory:
-                            root.hourSelectionActive ? root.activeCategory : ""
+                        readonly property var session: root.planSession
 
-                        Flickable {
-                            id: timelineFlick
-                            anchors.fill: parent
-                            contentWidth: width
-                            contentHeight: timelineView.contentHeight
-                            boundsBehavior: Flickable.StopAtBounds
-                            flickableDirection: Flickable.VerticalFlick
+                        Item {
+                            id: planHeader
+                            width: parent.width
+                            height: Style.space(22)
+
+                            Text {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.rightMargin: Style.space(6)
+                                anchors.verticalCenter: parent.verticalCenter
+                                horizontalAlignment: Text.AlignHCenter
+                                textFormat: Text.PlainText
+                                text: Format.safeText(planView.session
+                                    ? planView.session.name : "", 200)
+                                color: root.textColor
+                                font.family: Style.font.family
+                                font.pixelSize: Style.font.caption
+                                font.bold: true
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        ListView {
+                            id: planList
+                            anchors.top: planHeader.bottom
+                            anchors.topMargin: Style.space(4)
+                            width: parent.width
+                            height: parent.height - planHeader.height
+                                - Style.space(4)
                             clip: true
+                            spacing: Style.space(3)
+                            model: planView.session
+                                ? planView.session.blocks : []
+                            boundsBehavior: Flickable.StopAtBounds
 
                             ScrollBar.vertical: ScrollBar {
                                 policy: ScrollBar.AsNeeded
@@ -2505,197 +2770,126 @@ BarWidget {
                                 contentItem: Rectangle {
                                     implicitWidth: Style.space(3)
                                     radius: width / 2
-                                    color: Util.alpha(Commons.Color.popups.text, 0.35)
+                                    color: Util.alpha(
+                                        Commons.Color.popups.text, 0.35)
                                 }
                                 background: Item {}
                             }
 
-                            Item {
-                                width: timelineView.barsWidth
-                                height: timelineView.contentHeight
-
-                                Canvas {
-                                    id: timelineCanvas
-                                    anchors.fill: parent
-                                    property var model: root.timelineModel
-                                    property int hoveredHour: timelineView.hoveredHour
-                                    property int hoveredSliceIndex:
-                                        timelineView.hoveredSliceIndex
-                                    property int selectedHour:
-                                        timelineView.selectedHour
-                                    property string selectedCategory:
-                                        timelineView.selectedCategory
-                                    property color track: root.trackColor
-                                    property color ink: root.textColor
-                                    onModelChanged: requestPaint()
-                                    onHoveredHourChanged: requestPaint()
-                                    onHoveredSliceIndexChanged: requestPaint()
-                                    onSelectedHourChanged: requestPaint()
-                                    onSelectedCategoryChanged: requestPaint()
-                                    onTrackChanged: requestPaint()
-                                    onInkChanged: requestPaint()
-                                    onWidthChanged: requestPaint()
-                                    onHeightChanged: requestPaint()
-                                    onPaint: {
-                                        var ctx = getContext("2d")
-                                        ctx.clearRect(0, 0, width, height)
-                                        var rows = model && model.rows
-                                            ? model.rows : []
-                                        if (rows.length === 0)
-                                            return
-                                        var labelW = timelineView.labelWidth
-                                        var barX = labelW
-                                        var barW = Math.max(1,
-                                            width - labelW - 1)
-                                        var top = timelineView.topPad
-                                        var bottom = timelineView.bottomPad
-                                        var rowh = (height - top - bottom)
-                                            / rows.length
-                                        var barH = Math.max(2,
-                                            rowh - timelineView.barGap)
-                                        var i
-                                        var fracs = [0.25, 0.5, 0.75, 1]
-                                        ctx.globalAlpha = 1
-                                        ctx.strokeStyle = track
-                                        ctx.lineWidth = 1
-                                        for (i = 0; i < fracs.length; ++i) {
-                                            var gx = Math.round(barX
-                                                + barW * fracs[i]) + 0.5
-                                            ctx.beginPath()
-                                            ctx.moveTo(gx, top)
-                                            ctx.lineTo(gx, height - bottom)
-                                            ctx.stroke()
-                                        }
-                                        var anyHover = hoveredHour >= 0
-                                            && hoveredSliceIndex >= 0
-                                        for (i = 0; i < rows.length; ++i) {
-                                            var row = rows[i] || {}
-                                            var rowY = top + i * rowh
-                                            var y = rowY + (rowh - barH) / 2
-                                            ctx.fillStyle = track
-                                            ctx.globalAlpha = 1
-                                            ctx.fillRect(barX, y, barW, barH)
-                                            var slices = row.slices || []
-                                            for (var j = 0;
-                                                    j < slices.length; ++j) {
-                                                var s = slices[j]
-                                                var sw = (s.endFrac
-                                                    - s.startFrac) * barW
-                                                if (sw <= 0) continue
-                                                var isHovered =
-                                                    i === hoveredHour
-                                                    && j === hoveredSliceIndex
-                                                var isSelected =
-                                                    i === selectedHour
-                                                    && selectedCategory
-                                                        .length > 0
-                                                    && String(s.id || "")
-                                                        === selectedCategory
-                                                var sx = barX
-                                                    + s.startFrac * barW
-                                                var drawW = Math.max(1, sw)
-                                                ctx.fillStyle = s.color
-                                                ctx.globalAlpha = anyHover
-                                                    ? (isHovered
-                                                        || isSelected
-                                                        ? 1.0 : 0.42)
-                                                    : (isSelected
-                                                        ? 1.0 : 0.88)
-                                                ctx.fillRect(sx, y,
-                                                    drawW, barH)
-                                                if ((isHovered || isSelected)
-                                                        && drawW >= 2) {
-                                                    ctx.globalAlpha = 0.9
-                                                    ctx.strokeStyle = ink
-                                                    ctx.lineWidth =
-                                                        isSelected ? 1.5 : 1
-                                                    ctx.strokeRect(
-                                                        sx + 0.5,
-                                                        y + 0.5,
-                                                        drawW - 1,
-                                                        barH - 1)
-                                                }
-                                            }
-                                        }
-                                        ctx.globalAlpha = 1
-                                    }
+                            delegate: Item {
+                                id: planRow
+                                width: planList.width - Style.space(6)
+                                height: Style.space(30)
+                                readonly property var block: modelData
+                                readonly property var range:
+                                    root.planBlockRange(modelData)
+                                readonly property bool clickable:
+                                    range !== null
+                                readonly property bool selected:
+                                    root.isPlanBlockSelected(modelData)
+                                readonly property bool current:
+                                    String(modelData.status || "") === "active"
+                                readonly property bool overdue:
+                                    Number(modelData.actual_seconds || 0)
+                                        > Number(modelData.planned_seconds || 0)
+                                    && String(modelData.status || "")
+                                        !== "pending"
+                                readonly property real ratio: {
+                                    var planned = Number(
+                                        modelData.planned_seconds || 0)
+                                    return planned > 0 ? Math.min(1.5,
+                                        Number(modelData.actual_seconds || 0)
+                                            / planned) : 0
                                 }
 
-                                Repeater {
-                                    model: 24
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: Style.space(4)
+                                    color: planRow.selected
+                                        ? Util.alpha(Commons.Color.accent, 0.16)
+                                        : (planMouse.containsMouse
+                                                && planRow.clickable
+                                            ? Util.alpha(Commons.Color.accent,
+                                                0.12)
+                                            : root.trackColor)
+                                }
+                                Rectangle {
+                                    anchors.left: parent.left
+                                    anchors.top: parent.top
+                                    anchors.bottom: parent.bottom
+                                    width: Math.min(parent.width,
+                                        parent.width
+                                            * Math.min(1, planRow.ratio))
+                                    radius: Style.space(4)
+                                    color: Util.alpha(
+                                        planRow.current
+                                            ? Commons.Color.accent
+                                            : Commons.Color.popups.text,
+                                        0.10)
+                                }
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: Style.space(4)
+                                    color: "transparent"
+                                    border.width: planRow.selected
+                                            || (planMouse.containsMouse
+                                                && planRow.clickable)
+                                        ? 1 : 0
+                                    border.color: Util.alpha(
+                                        Commons.Color.accent,
+                                        planRow.selected ? 0.65 : 0.45)
+                                }
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: Style.space(6)
+                                    anchors.rightMargin: Style.space(6)
+                                    spacing: Style.space(5)
+
+                                    Rectangle {
+                                        width: Style.space(7)
+                                        height: width
+                                        radius: width / 2
+                                        color: planRow.current
+                                            ? Commons.Color.accent
+                                            : (String(modelData.status || "")
+                                                    === "pending"
+                                                ? root.dimText : root.textColor)
+                                    }
                                     Text {
-                                        visible: index % 2 === 0
-                                        x: 0
-                                        y: timelineView.topPad
-                                            + index * timelineView.rowHeight
-                                        width: timelineView.labelWidth
-                                            - Style.space(4)
-                                        height: timelineView.rowHeight
-                                        verticalAlignment: Text.AlignVCenter
-                                        horizontalAlignment: Text.AlignRight
+                                        Layout.fillWidth: true
                                         textFormat: Text.PlainText
-                                        text: Format.hourShort(index)
-                                        color: timelineView.hoveredHour
-                                                === index
-                                            ? root.textColor : root.dimText
+                                        text: Format.safeText(
+                                            modelData.name || "", 200)
+                                        color: String(modelData.status || "")
+                                                === "pending"
+                                            ? root.dimText : root.textColor
+                                        font.family: Style.font.family
+                                        font.pixelSize: Style.font.bodySmall
+                                        font.bold: planRow.current
+                                        elide: Text.ElideRight
+                                    }
+                                    Text {
+                                        textFormat: Text.PlainText
+                                        text: root.planBlockTimeText(modelData)
+                                        color: planRow.overdue
+                                            ? Commons.Color.urgent
+                                            : root.dimText
                                         font.family: Style.font.family
                                         font.pixelSize: Style.font.caption
                                     }
                                 }
-
                                 MouseArea {
-                                    id: timelineMouse
+                                    id: planMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     acceptedButtons: Qt.LeftButton
-                                    cursorShape:
-                                        timelineView.hoveredSlice !== null
+                                    cursorShape: planRow.clickable
                                         ? Qt.PointingHandCursor
                                         : Qt.ArrowCursor
-                                    onClicked: function(mouse) {
-                                        var hit = Timeline.sliceAt(
-                                            root.timelineModel,
-                                            mouse.x, mouse.y,
-                                            timelineView.barsWidth,
-                                            timelineView.contentHeight,
-                                            timelineView.labelWidth,
-                                            timelineView.topPad,
-                                            timelineView.bottomPad)
-                                        if (hit && hit.slice) {
-                                            root.toggleTimelineSelection(
-                                                hit.hour,
-                                                String(hit.slice.id || ""))
-                                        }
-                                    }
+                                    onClicked: if (planRow.clickable)
+                                        root.togglePlanBlock(planRow.block)
                                 }
                             }
-
-                            WheelScroll {
-                                flickable: timelineFlick
-                                stepHeight: Style.space(24)
-                            }
-                        }
-
-                        PanelToolTip {
-                            visible: timelineView.hoveredSlice !== null
-                            delay: 0
-                            fontFamily: Style.font.family
-                            width: Style.space(200)
-                            x: parent.width - width
-                            y: {
-                                var rowY = timelineView.topPad
-                                    + Math.max(0, timelineView.hoveredHour)
-                                        * timelineView.rowHeight
-                                    - timelineFlick.contentY
-                                return rowY > height + Style.space(40)
-                                    ? rowY - height - Style.space(4)
-                                    : rowY + timelineView.rowHeight
-                                        + Style.space(4)
-                            }
-                            text: visible
-                                ? root.timelineTooltipText(
-                                    timelineView.hoveredSlice)
-                                : ""
                         }
                     }
                 }
