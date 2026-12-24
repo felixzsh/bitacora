@@ -2283,7 +2283,7 @@ BarWidget {
                         }
 
                         Item {
-                            x: vizRow.width - vizRow.columnWidth
+                            x: 0
                             anchors.verticalCenter: parent.verticalCenter
                             width: vizRow.columnWidth
                             height: Style.space(24)
@@ -2371,7 +2371,7 @@ BarWidget {
                     Item {
                         id: sunburstSlot
                         visible: root.sunburstVisible
-                        x: 0
+                        x: vizRow.width - vizRow.columnWidth
                         y: 0
                         width: vizRow.columnWidth
                         height: vizRow.height
@@ -2700,7 +2700,7 @@ BarWidget {
                     ListView {
                         id: appsList
                         visible: root.topOptions.length > 0
-                        x: sunburstSlot.width + vizRow.gap
+                        x: 0
                         y: titlesRow.height + Style.space(6)
                         width: vizRow.columnWidth
                         height: root.ringSize
