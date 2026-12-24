@@ -100,6 +100,8 @@ BarWidget {
         ? root.report.today : null
     readonly property var plan: root.report && root.report.plan
         ? root.report.plan : null
+    readonly property var planInsights: root.plan && root.plan.insights
+        ? root.plan.insights : null
     readonly property var planSessions: root.plan && root.plan.sessions
         ? root.plan.sessions : []
     readonly property var planOccurrences: root.plan && root.plan.occurrences
@@ -949,8 +951,6 @@ BarWidget {
     function buildInsightPool() {
         var out = []
         var stats = root.stats
-        if (!stats)
-            return out
         function add(key, title, value, caption, color) {
             if (value === null || value === undefined || String(value).length === 0)
                 return
@@ -962,6 +962,72 @@ BarWidget {
                 valueColor: color || ""
             })
         }
+        var pi = root.planInsights
+        if (pi) {
+            var blocks = Number(pi.blocks_completed) || 0
+            var planned = Number(pi.planned_seconds) || 0
+            var actual = Number(pi.actual_seconds) || 0
+            if (blocks > 0 && pi.accuracy_percent !== null
+                    && pi.accuracy_percent !== undefined) {
+                add("planAccuracy", strings.t("insights.planAccuracy"),
+                    root.fmtNum(Number(pi.accuracy_percent)) + "%",
+                    strings.t("insights.planAccuracyCaption")
+                        .arg(root.fmtNum(blocks)))
+            }
+            if (blocks > 0 && (planned > 0 || actual > 0)) {
+                var delta = actual - planned
+                var deltaText = Math.abs(delta) < 0.5 ? ""
+                    : (delta > 0
+                        ? strings.t("insights.planOver")
+                            .arg(root.fmtDuration(Math.abs(delta)))
+                        : strings.t("insights.planUnder")
+                            .arg(root.fmtDuration(Math.abs(delta))))
+                var windowText = strings.t("insights.last30Days")
+                add("plannedVsActual",
+                    strings.t("insights.plannedVsActual"),
+                    strings.t("insights.plannedVsActualValue")
+                        .arg(root.fmtDuration(planned))
+                        .arg(root.fmtDuration(actual)),
+                    deltaText ? deltaText + " · " + windowText : windowText,
+                    delta > 0.5 ? "#f7768e"
+                        : (delta < -0.5 ? "#9ece6a" : ""))
+            }
+            var md = pi.most_deviated
+            if (md) {
+                var dev = Number(md.deviation_seconds) || 0
+                add("planDeviation", strings.t("insights.planDeviation"),
+                    (dev >= 0 ? "+" : "-")
+                        + root.fmtDuration(Math.abs(dev)),
+                    strings.t("insights.planDeviationCaption")
+                        .arg(Format.safeText(md.name || "", 24))
+                        .arg(root.fmtDuration(
+                            Number(md.planned_seconds) || 0))
+                        .arg(root.fmtDuration(
+                            Number(md.actual_seconds) || 0)),
+                    dev > 0 ? "#f7768e" : "#9ece6a")
+            }
+            var streak = Number(pi.streak_days) || 0
+            if (streak > 0) {
+                add("planStreak", strings.t("insights.planStreak"),
+                    streak === 1
+                        ? strings.t("insights.planStreakDay")
+                        : strings.t("insights.planStreakDays").arg(streak),
+                    strings.t("insights.planStreakCaption"))
+            }
+            var seq = pi.most_used_sequence
+            if (seq && String(seq.name || "").length > 0) {
+                var count = Number(seq.sessions) || 0
+                add("mostUsedSequence",
+                    strings.t("insights.mostUsedSequence"),
+                    Format.safeText(seq.name || "", 28),
+                    count === 1
+                        ? strings.t("insights.mostUsedSequenceOne")
+                        : strings.t("insights.mostUsedSequenceMany")
+                            .arg(count))
+            }
+        }
+        if (!stats)
+            return out
         var context = root.insightContext()
         var total = Math.max(0, Number(stats.total_seconds) || 0)
         var longest = Math.max(0,

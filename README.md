@@ -100,6 +100,13 @@ active plan name, the current block with its elapsed and remaining (or
 overtime in red) time, and the total focused time today. The hover tooltip
 shows the plan, current block and total today.
 
+### Plan insights
+
+The insight cards include plan metrics: **Plan accuracy** and **Planned vs
+actual** over the last 30 days, the **biggest block deviation** in that window,
+an all-time **plan streak** of consecutive days with a plan, and the all-time
+**most used sequence**.
+
 ### Scheduled plans (reuse a sequence)
 
 Sequences are plain TOML files, reusable like templates. Put them in

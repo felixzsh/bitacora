@@ -1067,6 +1067,78 @@ def build_mock_plan(anchor, today, day_start_ms, now_ms, plan_key):
     }
 
 
+def build_mock_plan_insights():
+    blocks_completed = 0
+    planned_total = 0.0
+    actual_total = 0.0
+    abs_dev_total = 0.0
+    overtime = 0
+    early = 0
+    most = None
+    for spec in MOCK_PLAN_SESSIONS:
+        if spec["day_offset"] < -30:
+            continue
+        for i, (name, planned_min, actual_min) in enumerate(spec["blocks"]):
+            planned = planned_min * 60.0
+            actual = actual_min * 60.0
+            dev = actual - planned
+            blocks_completed += 1
+            planned_total += planned
+            actual_total += actual
+            abs_dev_total += abs(dev)
+            if dev > 0:
+                overtime += 1
+            elif dev < 0:
+                early += 1
+            if most is None or abs(dev) > abs(most["deviation_seconds"]):
+                most = {
+                    "name": name,
+                    "planned_seconds": planned,
+                    "actual_seconds": actual,
+                    "deviation_seconds": dev,
+                }
+    accuracy = None
+    if planned_total > 0:
+        accuracy = round(100.0 * (1.0 - abs_dev_total / planned_total), 1)
+
+    offsets = {spec["day_offset"] for spec in MOCK_PLAN_SESSIONS}
+    cursor = 0 if 0 in offsets else -1
+    streak = 0
+    while cursor in offsets:
+        streak += 1
+        cursor -= 1
+
+    usage = {}
+    for spec in MOCK_PLAN_SESSIONS:
+        key = spec["source"]
+        entry = usage.setdefault(key, {
+            "name": spec["name"],
+            "sessions": 0,
+            "latest": -10**9,
+        })
+        entry["sessions"] += 1
+        if spec["day_offset"] >= entry["latest"]:
+            entry["latest"] = spec["day_offset"]
+            entry["name"] = spec["name"]
+    most_used = None
+    if usage:
+        picked = max(usage.values(), key=lambda e: (e["sessions"], e["latest"]))
+        most_used = {"name": picked["name"], "sessions": picked["sessions"]}
+
+    return {
+        "window_days": 30,
+        "blocks_completed": blocks_completed,
+        "planned_seconds": round(planned_total, 1),
+        "actual_seconds": round(actual_total, 1),
+        "accuracy_percent": accuracy,
+        "overtime_blocks": overtime,
+        "early_blocks": early,
+        "most_deviated": most,
+        "streak_days": streak,
+        "most_used_sequence": most_used,
+    }
+
+
 def mock_bar_segments(key, total_seconds):
     return [
         {
@@ -1133,10 +1205,12 @@ def main(argv):
             f"chart:{view}:{anchor.isoformat()}:{idx}", bar["seconds"]
         )
     fixture["chart"] = chart
-    fixture["plan"] = build_mock_plan(
+    plan_data = build_mock_plan(
         anchor, today, int(fixture["day_start_ms"]),
         int(fixture["now_ms"]), plan_key,
     )
+    plan_data["insights"] = build_mock_plan_insights()
+    fixture["plan"] = plan_data
     for key in ("apps", "titles"):
         for item in fixture.get("today", {}).get(key, []):
             if "by_category" not in item:
