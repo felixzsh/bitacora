@@ -1,7 +1,7 @@
 use crate::config::{default_config_path, Config};
 use crate::report;
 use crate::storage::{PlanBlock, PlanSession, Storage};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration as ChronoDuration, Local, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -152,6 +152,35 @@ pub struct PlanReportValue {
     selected_key: Option<String>,
     prev_key: Option<String>,
     next_key: Option<String>,
+    insights: PlanInsightsOut,
+}
+
+#[derive(Serialize)]
+struct PlanBlockDeviationOut {
+    name: String,
+    planned_seconds: f64,
+    actual_seconds: f64,
+    deviation_seconds: f64,
+}
+
+#[derive(Serialize)]
+struct PlanSequenceUsageOut {
+    name: String,
+    sessions: i64,
+}
+
+#[derive(Serialize)]
+struct PlanInsightsOut {
+    window_days: u32,
+    blocks_completed: u32,
+    planned_seconds: f64,
+    actual_seconds: f64,
+    accuracy_percent: Option<f64>,
+    overtime_blocks: u32,
+    early_blocks: u32,
+    most_deviated: Option<PlanBlockDeviationOut>,
+    streak_days: u32,
+    most_used_sequence: Option<PlanSequenceUsageOut>,
 }
 
 fn block_view(
@@ -497,6 +526,7 @@ pub fn report_value(
             next_key = storage.plan_nav_neighbor(time_ms, key.0, key.1, 1)?;
         }
     }
+    let insights = build_plan_insights(storage, now_ms)?;
     Ok(PlanReportValue {
         schema_version: SCHEMA_VERSION,
         now_ms,
@@ -507,6 +537,100 @@ pub fn report_value(
         selected_key: chosen_key,
         prev_key,
         next_key,
+        insights,
+    })
+}
+
+fn round_one(value: f64) -> f64 {
+    (value * 10.0).round() / 10.0
+}
+
+fn build_plan_insights(storage: &Storage, now_ms: i64) -> Result<PlanInsightsOut, String> {
+    const WINDOW_DAYS: i64 = 30;
+    let since_ms = now_ms.saturating_sub(WINDOW_DAYS * 86_400_000);
+    let pairs = storage.plan_sessions_between(since_ms, now_ms.saturating_add(1))?;
+    let mut blocks_completed = 0u32;
+    let mut planned_total = 0.0f64;
+    let mut actual_total = 0.0f64;
+    let mut abs_dev_total = 0.0f64;
+    let mut overtime_blocks = 0u32;
+    let mut early_blocks = 0u32;
+    let mut most: Option<(f64, PlanBlockDeviationOut)> = None;
+    for (_session, blocks) in pairs {
+        for block in blocks {
+            let (Some(start), Some(end)) = (block.started_ms, block.ended_ms) else {
+                continue;
+            };
+            if end < since_ms || start > now_ms {
+                continue;
+            }
+            let planned = block.planned_seconds.max(0) as f64;
+            let actual = ((end.max(start) - start).max(0) as f64) / 1000.0;
+            let dev = actual - planned;
+            blocks_completed += 1;
+            planned_total += planned;
+            actual_total += actual;
+            abs_dev_total += dev.abs();
+            if dev > 0.0 {
+                overtime_blocks += 1;
+            } else if dev < 0.0 {
+                early_blocks += 1;
+            }
+            if most.as_ref().map_or(true, |(m, _)| dev.abs() > m.abs()) {
+                most = Some((
+                    dev,
+                    PlanBlockDeviationOut {
+                        name: block.name.clone(),
+                        planned_seconds: planned,
+                        actual_seconds: actual,
+                        deviation_seconds: dev,
+                    },
+                ));
+            }
+        }
+    }
+    let accuracy_percent = if planned_total > 0.0 {
+        Some(round_one(
+            (100.0 * (1.0 - abs_dev_total / planned_total)).clamp(0.0, 100.0),
+        ))
+    } else {
+        None
+    };
+    let today = DateTime::<Utc>::from_timestamp_millis(now_ms)
+        .map(|dt| dt.with_timezone(&Local).date_naive())
+        .unwrap_or_else(|| Local::now().date_naive());
+    let dates: HashSet<NaiveDate> = storage
+        .plan_session_start_times()?
+        .into_iter()
+        .filter_map(|ms| {
+            DateTime::<Utc>::from_timestamp_millis(ms)
+                .map(|dt| dt.with_timezone(&Local).date_naive())
+        })
+        .collect();
+    let mut cursor = if dates.contains(&today) {
+        today
+    } else {
+        today - ChronoDuration::days(1)
+    };
+    let mut streak_days = 0u32;
+    while dates.contains(&cursor) {
+        streak_days += 1;
+        cursor -= ChronoDuration::days(1);
+    }
+    let most_used_sequence = storage
+        .most_used_sequence()?
+        .map(|(name, sessions)| PlanSequenceUsageOut { name, sessions });
+    Ok(PlanInsightsOut {
+        window_days: WINDOW_DAYS as u32,
+        blocks_completed,
+        planned_seconds: round_one(planned_total),
+        actual_seconds: round_one(actual_total),
+        accuracy_percent,
+        overtime_blocks,
+        early_blocks,
+        most_deviated: most.map(|(_, block)| block),
+        streak_days,
+        most_used_sequence,
     })
 }
 
@@ -739,6 +863,13 @@ duration = 1.5
         assert_eq!(morning.prev_key, None);
         assert_eq!(morning.next_key, Some(evening_key.clone()));
         assert_eq!(morning.sessions.len(), 2);
+        let morning_value = serde_json::to_value(&morning).unwrap();
+        let insights = &morning_value["insights"];
+        assert_eq!(insights["blocks_completed"], 3);
+        assert!(insights["accuracy_percent"].as_f64().unwrap() > 0.0);
+        assert_eq!(insights["streak_days"], 1);
+        assert_eq!(insights["most_used_sequence"]["sessions"], 1);
+        assert!(insights["most_deviated"]["name"].is_string());
 
         let evening = report_value(
             &storage,

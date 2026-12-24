@@ -921,6 +921,35 @@ impl Storage {
         Ok(found.map(|(k, value)| format!("{k}:{value}")))
     }
 
+    pub fn plan_session_start_times(&self) -> Result<Vec<i64>, String> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT started_ms FROM plan_sessions ORDER BY started_ms ASC")
+            .map_err(|e| format!("query plan start times: {e}"))?;
+        let rows = stmt
+            .query_map([], |row| row.get::<_, i64>(0))
+            .map_err(|e| format!("query plan start times: {e}"))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| format!("read plan start times: {e}"))?);
+        }
+        Ok(out)
+    }
+
+    pub fn most_used_sequence(&self) -> Result<Option<(String, i64)>, String> {
+        self.conn
+            .query_row(
+                "SELECT name, COUNT(*) AS cnt, MAX(started_ms) AS latest
+                 FROM plan_sessions
+                 GROUP BY COALESCE(source_path, name)
+                 ORDER BY cnt DESC, latest DESC LIMIT 1",
+                [],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+            )
+            .optional()
+            .map_err(|e| format!("query most used sequence: {e}"))
+    }
+
     pub fn clear_events(&self) -> Result<(), String> {
         self.conn
             .execute_batch("DELETE FROM window_events; DELETE FROM afk_events;")
