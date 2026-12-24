@@ -146,6 +146,9 @@ pub struct PlanReportValue {
     now_ms: i64,
     active: Option<PlanSessionView>,
     sessions: Vec<PlanSessionView>,
+    selected: Option<PlanSessionView>,
+    prev_id: Option<i64>,
+    next_id: Option<i64>,
 }
 
 fn block_view(
@@ -338,18 +341,37 @@ pub fn report_value(
     cfg: &Config,
     from_ms: i64,
     to_ms: i64,
+    selected_id: Option<i64>,
     now_ms: i64,
 ) -> Result<PlanReportValue, String> {
     let active = active_view(cfg, storage, now_ms)?;
+    let mut pairs = storage.plan_sessions_between(from_ms, to_ms)?;
     let mut sessions = Vec::new();
-    for (session, blocks) in storage.plan_sessions_between(from_ms, to_ms)? {
-        sessions.push(session_view(cfg, storage, &session, &blocks, now_ms)?);
+    for (session, blocks) in &pairs {
+        sessions.push(session_view(cfg, storage, session, blocks, now_ms)?);
     }
+    let selected_pair = match selected_id.and_then(|id| {
+        storage.load_plan_session(id).ok()
+    }) {
+        Some(pair) => Some(pair),
+        None => pairs.pop(),
+    };
+    let (selected, prev_id, next_id) = match selected_pair {
+        Some((session, blocks)) => {
+            let view = session_view(cfg, storage, &session, &blocks, now_ms)?;
+            let (prev, next) = storage.plan_session_neighbors(&session)?;
+            (Some(view), prev, next)
+        }
+        None => (None, None, None),
+    };
     Ok(PlanReportValue {
         schema_version: SCHEMA_VERSION,
         now_ms,
         active,
         sessions,
+        selected,
+        prev_id,
+        next_id,
     })
 }
 
@@ -566,6 +588,21 @@ duration = 1.5
         assert!(storage.stop_plan_session(t0 + 960_000).unwrap());
         assert!(storage.active_plan_session().unwrap().is_none());
         assert!(!storage.stop_plan_session(t0 + 970_000).unwrap());
+
+        let morning =
+            report_value(&storage, &cfg, t0 - 1000, t0 + 1_000_000, Some(session.id), t0 + 970_000)
+                .unwrap();
+        assert_eq!(morning.selected.as_ref().unwrap().name, "Morning");
+        assert_eq!(morning.prev_id, None);
+        assert_eq!(morning.next_id, Some(planned.0.id));
+        assert_eq!(morning.sessions.len(), 2);
+
+        let evening =
+            report_value(&storage, &cfg, t0 - 1000, t0 + 1_000_000, Some(planned.0.id), t0 + 970_000)
+                .unwrap();
+        assert_eq!(evening.selected.as_ref().unwrap().name, "Evening");
+        assert_eq!(evening.prev_id, Some(session.id));
+        assert_eq!(evening.next_id, None);
         let _ = std::fs::remove_file(path);
     }
 

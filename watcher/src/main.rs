@@ -44,6 +44,7 @@ struct Opts {
     anchor: Option<String>,
     select_start_ms: Option<i64>,
     select_end_ms: Option<i64>,
+    plan_session: Option<i64>,
     from_db: Option<PathBuf>,
     window_bucket: Option<String>,
     afk_bucket: Option<String>,
@@ -67,6 +68,7 @@ fn help() -> &'static str {
        focustime report [--config PATH]\n\
          [--view day|week|month] [--anchor YYYY-MM-DD]\n\
          [--select-start-ms MS --select-end-ms MS] [--from TIME --to TIME]\n\
+         [--plan-session ID]\n\
        focustime status [--config PATH]\n\
        focustime summary [--config PATH] [--from TIME] [--to TIME]\n\
          [--by app|title|category]\n\
@@ -114,6 +116,8 @@ fn help() -> &'static str {
        --anchor DATE   Date YYYY-MM-DD inside the chart range (default today)\n\
        --select-start-ms MS, --select-end-ms MS\n\
                        Optional selected bar interval (unix milliseconds)\n\
+       --plan-session ID\n\
+                       Plan session selected in the Plan chart\n\
      \n\
      Data is stored in ~/.local/share/focustime/focustime.db (override with\n\
      FOCUSTIME_DB). Categories can be defined in config.toml under [categories]\n\
@@ -129,6 +133,7 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
     let mut anchor = None;
     let mut select_start_ms = None;
     let mut select_end_ms = None;
+    let mut plan_session = None;
     let mut from_db = None;
     let mut window_bucket = None;
     let mut afk_bucket = None;
@@ -272,6 +277,17 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
                         .map_err(|_| "invalid --select-end-ms".to_string())?,
                 );
             }
+            "--plan-session" => {
+                i += 1;
+                if i >= args.len() {
+                    return Err("--plan-session requires an id".into());
+                }
+                plan_session = Some(
+                    args[i]
+                        .parse::<i64>()
+                        .map_err(|_| "invalid --plan-session".to_string())?,
+                );
+            }
             arg if arg.starts_with("--config=") => {
                 config = Some(PathBuf::from(&arg["--config=".len()..]));
             }
@@ -332,6 +348,13 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
                         .map_err(|_| "invalid --select-end-ms".to_string())?,
                 );
             }
+            arg if arg.starts_with("--plan-session=") => {
+                plan_session = Some(
+                    arg["--plan-session=".len()..]
+                        .parse::<i64>()
+                        .map_err(|_| "invalid --plan-session".to_string())?,
+                );
+            }
             arg if arg.starts_with('-') => {
                 return Err(format!("unknown option: {arg}"));
             }
@@ -358,6 +381,7 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
         anchor,
         select_start_ms,
         select_end_ms,
+        plan_session,
         from_db,
         window_bucket,
         afk_bucket,
@@ -715,12 +739,13 @@ fn run_report(opts: &Opts) -> Result<(), String> {
         &afk_events,
         selection,
     );
-    let plan_range = selection.unwrap_or((report.day_start_ms, now_ms + 1));
+    let plan_range = report::day_bounds(anchor);
     let plan_value = plan::report_value(
         &storage,
         &cfg,
         plan_range.0,
         plan_range.1,
+        opts.plan_session,
         now_ms,
     )?;
     let mut value = serde_json::to_value(&report).map_err(|e| e.to_string())?;

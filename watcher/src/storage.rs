@@ -312,7 +312,10 @@ impl Storage {
         Ok(blocks)
     }
 
-    fn load_plan_session(&self, session_id: i64) -> Result<(PlanSession, Vec<PlanBlock>), String> {
+    pub fn load_plan_session(
+        &self,
+        session_id: i64,
+    ) -> Result<(PlanSession, Vec<PlanBlock>), String> {
         let session = self
             .conn
             .query_row(
@@ -376,6 +379,35 @@ impl Storage {
             out.push(self.load_plan_session(id)?);
         }
         Ok(out)
+    }
+
+    pub fn plan_session_neighbors(
+        &self,
+        session: &PlanSession,
+    ) -> Result<(Option<i64>, Option<i64>), String> {
+        let prev: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT id FROM plan_sessions
+                 WHERE started_ms < ?1 OR (started_ms = ?1 AND id < ?2)
+                 ORDER BY started_ms DESC, id DESC LIMIT 1",
+                params![session.started_ms, session.id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("previous plan session: {e}"))?;
+        let next: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT id FROM plan_sessions
+                 WHERE started_ms > ?1 OR (started_ms = ?1 AND id > ?2)
+                 ORDER BY started_ms ASC, id ASC LIMIT 1",
+                params![session.started_ms, session.id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("next plan session: {e}"))?;
+        Ok((prev, next))
     }
 
     pub fn start_plan_session(

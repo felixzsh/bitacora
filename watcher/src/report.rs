@@ -251,6 +251,13 @@ fn period_dates(view: View, anchor: NaiveDate) -> (NaiveDate, NaiveDate) {
     }
 }
 
+pub fn day_bounds(date: NaiveDate) -> (i64, i64) {
+    (
+        local_midnight(date).timestamp_millis(),
+        local_midnight(date + ChronoDuration::days(1)).timestamp_millis(),
+    )
+}
+
 pub fn chart_range(view: View, anchor: NaiveDate) -> (DateTime<Utc>, DateTime<Utc>) {
     let (start, end) = period_dates(view, anchor);
     (local_midnight(start), local_midnight(end))
