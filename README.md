@@ -130,10 +130,16 @@ focustime plan schedule --sequence workday --time 08:30 \
   --from-date 2027-03-01 --to-date 2027-03-31 --every-days 2
 
 focustime plan schedules               # JSON list of schedules
+focustime plan edit 1 --time 10:00 --name "Late workday"  # adjust future instances
 focustime plan occurrences [--from TIME] [--to TIME]  # pending scheduled instances
 focustime plan unschedule 1            # remove schedule 1 (pending instances too)
 focustime plan start --occurrence 12   # start a pending instance (used by notifications)
 ```
+
+`plan edit ID` changes only the flags you pass (sequence, time, dates,
+`every-days`, weekdays or name), preserves started/completed occurrences and
+regenerates pending/future ones. Use `--weekdays all` to clear a weekday
+restriction and `--name ""` to restore the sequence name.
 
 All schedule commands print JSON with `schema_version: 1` so agents can drive
 them. Creating a schedule rejects overlapping occurrences (same sequence or

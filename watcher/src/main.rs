@@ -909,7 +909,11 @@ fn run_plan(opts: &Opts) -> Result<(), String> {
         .extra
         .first()
         .map(String::as_str)
-        .ok_or_else(|| "usage: focustime plan start|schedule|schedules|unschedule|occurrences|next|status|stop|review".to_string())?;
+        .ok_or_else(|| {
+            "usage: focustime plan start|next|status|stop|review|schedule|schedules|\
+edit|unschedule|occurrences"
+                .to_string()
+        })?;
     let now = now_ms();
     let json = match action {
         "start" => {
@@ -926,6 +930,31 @@ fn run_plan(opts: &Opts) -> Result<(), String> {
                     .unwrap_or_else(plan::default_plan_path);
                 plan::start(&storage, &cfg, &path, now)?
             }
+        }
+        "edit" => {
+            if opts.extra.len() > 2 {
+                return Err("usage: focustime plan edit ID [options]".into());
+            }
+            let id = opts
+                .extra
+                .get(1)
+                .ok_or_else(|| "usage: focustime plan edit ID [options]".to_string())?
+                .parse::<i64>()
+                .map_err(|_| "edit id must be a number".to_string())?;
+            schedule::edit_schedule(
+                &storage,
+                id,
+                &schedule::ScheduleEditInput {
+                    sequence: opts.plan_sequence.clone(),
+                    name: opts.plan_name.clone(),
+                    time: opts.plan_time.clone(),
+                    from_date: opts.plan_from_date.clone(),
+                    to_date: opts.plan_to_date.clone(),
+                    every_days: opts.plan_every_days,
+                    weekdays: opts.plan_weekdays.clone(),
+                },
+                now,
+            )?
         }
         "schedule" => {
             let missing = |flag: &str| format!("missing {flag} for plan schedule");
@@ -974,7 +1003,8 @@ fn run_plan(opts: &Opts) -> Result<(), String> {
         }
         other => {
             return Err(format!(
-                "unknown plan action: {other} (use start, schedule, schedules, unschedule, occurrences, next, status, stop or review)"
+                "unknown plan action: {other} (use start, next, status, stop, review, \
+schedule, schedules, edit, unschedule or occurrences)"
             ))
         }
     };

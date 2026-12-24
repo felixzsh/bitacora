@@ -204,10 +204,13 @@ manually with:
 An occurrence not started by the end of its local day becomes missed.
 Discovery/management:
   focustime plan schedules
+  focustime plan edit ID [options]    # adjust pending/future occurrences
   focustime plan occurrences [--from TIME --to TIME]  # default today..+7d
   focustime plan unschedule ID
-All return JSON. Started scheduled sessions appear in `report` as o:ID.
-See `focustime help plan schedule` and `focustime help config`.
+All return JSON. `plan edit` preserves started/completed occurrences and only
+regenerates future pending ones. Started scheduled sessions appear in `report`
+as o:ID. See `focustime help plan schedule`, `focustime help plan edit`,
+`focustime help config`.
 "###;
 
 const PLAN: &str = r###"Plan commands
@@ -222,6 +225,9 @@ Usage:
   focustime plan schedule --sequence NAME|FILE --time HH:MM \
     --from-date DATE [--to-date DATE] [--every-days N] \
     [--weekdays mon,tue,...] [--name NAME]
+  focustime plan edit ID [--sequence NAME|FILE] [--time HH:MM] \
+    [--from-date DATE] [--to-date DATE] [--every-days N] \
+    [--weekdays mon,tue,...] [--name NAME]
   focustime plan schedules
   focustime plan unschedule ID
   focustime plan occurrences [--from TIME] [--to TIME]
@@ -233,6 +239,7 @@ Actions:
   stop         End the active session
   review       Aggregate plan sessions/blocks over a time range
   schedule     Create a schedule of sequence occurrences
+  edit         Adjust a schedule and regenerate future occurrences
   schedules    List schedules
   unschedule   Remove a schedule by ID and its unresolved occurrences
   occurrences  List occurrences with IDs, times and status
@@ -288,7 +295,27 @@ Optional: --to-date (inclusive; default --from-date), --every-days (default
 1), --weekdays (comma list mon,tue,...; default all days), --name (display
 name override). Materializes occurrences for every selected local date in
 the inclusive range and rejects overlapping occurrences. Prints JSON with
-the created schedule and occurrence IDs. See `focustime help schedules`.
+the created schedule and occurrence IDs. See `focustime help schedules` and
+`focustime help plan edit`.
+"###;
+
+const PLAN_EDIT: &str = r###"Usage:
+  focustime plan edit ID [--sequence NAME|FILE] [--time HH:MM] \
+    [--from-date YYYY-MM-DD] [--to-date YYYY-MM-DD] \
+    [--every-days N] [--weekdays mon,tue,...|all] [--name NAME]
+
+Change an existing schedule in place. Any flag you omit keeps its current
+value. At least one flag is required. --weekdays all clears the weekday
+restriction; --name "" resets the display name to the sequence name.
+
+Existing started/completed occurrences are preserved untouched. Pending and
+notified occurrences are removed and regenerated for scheduled starts at or
+after now, using the updated sequence/time/date/repeat settings. Overlaps
+are rejected before writing anything.
+
+Prints JSON:
+  schedule, removed_occurrences, occurrence_count, occurrences (new starts).
+See `focustime help schedules` and `focustime help plan schedule`.
 "###;
 
 const PLAN_SCHEDULES: &str = r###"Usage: focustime plan schedules
@@ -487,6 +514,7 @@ pub fn text(topics: &[String]) -> String {
             Some("stop") => PLAN_STOP.to_string(),
             Some("review") => PLAN_REVIEW.to_string(),
             Some("schedule") => PLAN_SCHEDULE.to_string(),
+            Some("edit") => PLAN_EDIT.to_string(),
             Some("schedules") => PLAN_SCHEDULES.to_string(),
             Some("unschedule") => PLAN_UNSCHEDULE.to_string(),
             Some("occurrences") => PLAN_OCCURRENCES.to_string(),
@@ -530,6 +558,10 @@ mod tests {
         assert!(page.starts_with("Usage:"));
         assert!(page.contains("--from-date"));
         assert!(page.contains("help schedules"));
+
+        let topics = request(&args(&["plan", "edit", "7", "--time", "10:00", "--help"])).unwrap();
+        assert_eq!(topics, args(&["plan", "edit"]));
+        assert!(text(&topics).contains("removed_occurrences"));
 
         let topics = request(&args(&["plan", "--occurrence", "12", "--help"])).unwrap();
         assert_eq!(topics, args(&["plan"]));

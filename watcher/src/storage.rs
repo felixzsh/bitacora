@@ -709,6 +709,113 @@ impl Storage {
         Ok(out)
     }
 
+    pub fn load_plan_schedule(&self, id: i64) -> Result<Option<PlanSchedule>, String> {
+        self.conn
+            .query_row(
+                "SELECT id, sequence_path, name, time_minutes, start_date,
+                        end_date, every_days, weekdays_mask, enabled, created_ms
+                 FROM plan_schedules WHERE id = ?1",
+                [id],
+                |row| {
+                    Ok(PlanSchedule {
+                        id: row.get(0)?,
+                        sequence_path: row.get(1)?,
+                        name: row.get(2)?,
+                        time_minutes: row.get(3)?,
+                        start_date: row.get(4)?,
+                        end_date: row.get(5)?,
+                        every_days: row.get(6)?,
+                        weekdays_mask: row.get(7)?,
+                        enabled: row.get::<_, i64>(8)? != 0,
+                        created_ms: row.get(9)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(|e| format!("load schedule: {e}"))
+    }
+
+    pub fn update_plan_schedule(
+        &self,
+        id: i64,
+        sequence_path: &str,
+        name: &str,
+        time_minutes: i64,
+        start_date: &str,
+        end_date: &str,
+        every_days: i64,
+        weekdays_mask: i64,
+        occurrences: &[(i64, i64)],
+    ) -> Result<Option<(PlanSchedule, usize)>, String> {
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| format!("schedule transaction: {e}"))?;
+        let existing: Option<(bool, i64)> = tx
+            .query_row(
+                "SELECT enabled, created_ms FROM plan_schedules WHERE id = ?1",
+                [id],
+                |row| Ok((row.get::<_, i64>(0)? != 0, row.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| format!("find schedule: {e}"))?;
+        let Some((enabled, created_ms)) = existing else {
+            return Ok(None);
+        };
+        tx.execute(
+            "UPDATE plan_schedules
+             SET sequence_path = ?1, name = ?2, time_minutes = ?3,
+                 start_date = ?4, end_date = ?5, every_days = ?6,
+                 weekdays_mask = ?7
+             WHERE id = ?8",
+            params![
+                sequence_path,
+                name,
+                time_minutes,
+                start_date,
+                end_date,
+                every_days,
+                weekdays_mask,
+                id
+            ],
+        )
+        .map_err(|e| format!("update schedule: {e}"))?;
+        let removed = tx
+            .execute(
+                "DELETE FROM plan_occurrences
+                 WHERE schedule_id = ?1 AND status IN ('scheduled', 'notified')",
+                [id],
+            )
+            .map_err(|e| format!("delete pending occurrences: {e}"))?;
+        for (start_ms, planned_seconds) in occurrences {
+            tx.execute(
+                "INSERT INTO plan_occurrences
+                 (schedule_id, sequence_path, name, scheduled_start_ms,
+                  planned_seconds, status)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'scheduled')",
+                params![id, sequence_path, name, start_ms, planned_seconds],
+            )
+            .map_err(|e| format!("insert occurrence: {e}"))?;
+        }
+        tx.commit()
+            .map_err(|e| format!("commit schedule: {e}"))?;
+        Ok(Some((
+            PlanSchedule {
+                id,
+                sequence_path: sequence_path.to_string(),
+                name: name.to_string(),
+                time_minutes,
+                start_date: start_date.to_string(),
+                end_date: end_date.to_string(),
+                every_days,
+                weekdays_mask,
+                enabled,
+                created_ms,
+            },
+            removed,
+        )))
+    }
+
     pub fn remove_plan_schedule(&self, id: i64) -> Result<bool, String> {
         let tx = self
             .conn
@@ -741,6 +848,35 @@ impl Storage {
         tx.commit()
             .map_err(|e| format!("commit schedule removal: {e}"))?;
         Ok(true)
+    }
+
+    pub fn plan_occurrence_spans_for_edit(
+        &self,
+        schedule_id: i64,
+    ) -> Result<Vec<(i64, String, i64, i64)>, String> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT id, name, scheduled_start_ms, planned_seconds
+                 FROM plan_occurrences
+                 WHERE status = 'started'
+                    OR (status IN ('scheduled', 'notified')
+                        AND (schedule_id IS NULL OR schedule_id != ?1))
+                 ORDER BY scheduled_start_ms, id",
+            )
+            .map_err(|e| format!("query occurrences: {e}"))?;
+        let rows = stmt
+            .query_map([schedule_id], |row| {
+                let planned = row.get::<_, i64>(3)?;
+                let start = row.get::<_, i64>(2)?;
+                Ok((row.get(0)?, row.get(1)?, start, start + planned * 1000))
+            })
+            .map_err(|e| format!("query occurrences: {e}"))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| format!("read occurrences: {e}"))?);
+        }
+        Ok(out)
     }
 
     pub fn plan_occurrence_spans(&self) -> Result<Vec<(i64, String, i64, i64)>, String> {
