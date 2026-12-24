@@ -175,6 +175,11 @@ Time bounds accept unix milliseconds, `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`
 command prints JSON with `schema_version: 1`, timestamps in ms and seconds as
 `*_seconds`.
 
+Help is navigable from the CLI: `focustime --help` prints a short overview,
+and `focustime help <command|topic>` or `focustime <command> --help` opens
+focused pages (`config`, `categories`, `sequences`, `schedules`, `data`,
+`output`, `time`, and each `plan` action such as `plan schedule`).
+
 ## Configuration
 
 `~/.config/focustime/config.toml` holds general settings; restart

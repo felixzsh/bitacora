@@ -3,6 +3,7 @@ mod aw;
 mod categories;
 mod config;
 mod http;
+mod help;
 mod hyprland;
 mod idle;
 mod mask;
@@ -70,197 +71,6 @@ struct Opts {
     extra: Vec<String>,
 }
 
-fn help() -> &'static str {
-    r##"focustime — focused screen-time watcher for Hyprland / Omarchy
-
-All commands except help/watch write one JSON object to stdout. Errors are
-written to stderr with a non-zero exit code. Query responses usually include
-"schema_version": 1. TIME accepts unix milliseconds, YYYY-MM-DD or
-YYYY-MM-DDTHH:MM in local time; ranges are [from, to) (to is exclusive).
-
-Usage:
-  focustime help | --help
-  focustime version
-  focustime watch [--config PATH]
-  focustime status [--config PATH]
-  focustime report [--config PATH] [--view day|week|month]
-    [--anchor YYYY-MM-DD] [--from TIME --to TIME]
-    [--select-start-ms MS --select-end-ms MS]
-    [--plan-session ID | --plan-key s:ID|o:ID]
-  focustime summary [--config PATH] [--from TIME] [--to TIME]
-    [--by app|title|category]
-  focustime events [--config PATH] [--from TIME] [--to TIME]
-    [--type window|afk|all] [--app TEXT] [--category ID] [--limit N]
-  focustime categories [--config PATH]
-  focustime plan start [SEQUENCE|PLAN.toml]
-  focustime plan start --occurrence ID
-  focustime plan next
-  focustime plan status
-  focustime plan stop
-  focustime plan review [--from TIME] [--to TIME]
-  focustime plan schedule --sequence NAME|FILE --time HH:MM
-    --from-date YYYY-MM-DD [--to-date YYYY-MM-DD]
-    [--every-days N] [--weekdays mon,tue,...] [--name NAME]
-  focustime plan schedules
-  focustime plan unschedule ID
-  focustime plan occurrences [--from TIME] [--to TIME]
-  focustime migrate [--config PATH] [--from-db PATH] [--server URL]
-    [--window-bucket NAME] [--afk-bucket NAME] [--replace]
-    [--no-categories]
-
-Commands:
-  watch        Track the active Hyprland window and idle state into SQLite
-               (runs in the foreground; the systemd user service runs it)
-  report       Full JSON report for the panel (today, week, chart, range)
-  status       Current window, category, AFK, DB path and watcher freshness
-  summary      Aggregated stats for any time range (JSON)
-  events       Window/AFK events for any time range, classified (JSON)
-  categories   Active categories and their source (JSON)
-  plan         Time-block plans, sessions, schedules and occurrences (JSON)
-  migrate      Import window/AFK events and categories from ActivityWatch
-  version      Print the focustime version
-
-Options:
-  --config PATH   TOML config for this command (default ~/.config/focustime/config.toml)
-  --from TIME, --to TIME
-                  Range bounds: unix ms, YYYY-MM-DD or YYYY-MM-DDTHH:MM
-                  (defaults: start of today and now; --to is exclusive)
-  --by DIM        For summary: app, title or category
-  --type KIND     For events: window, afk or all (default all)
-  --app TEXT      For events: only window events whose app contains TEXT
-  --category ID   For events: only window events in ID (or its children)
-  --limit N       For events: max entries per stream (default 1000, 0 = all)
-  --from-db PATH  ActivityWatch SQLite database to migrate from
-                  (aw-server-rust sqlite.db or aw-server peewee db)
-  --server URL    ActivityWatch server to migrate from
-                  (default http://127.0.0.1:5600, falls back to --from-db)
-  --window-bucket NAME, --afk-bucket NAME
-                  Pick specific ActivityWatch buckets when migrating
-  --replace       Clear existing Focustime events before importing
-  --no-categories Skip importing ActivityWatch category settings
-  --view VIEW     Chart range: day (default), week or month
-  --anchor DATE   Date YYYY-MM-DD inside the chart range (default today)
-  --select-start-ms MS, --select-end-ms MS
-                  Optional selected bar interval (unix milliseconds)
-  --plan-session ID
-                  Plan session selected in the Plan chart
-  --plan-key KEY  Plan chart item: s:ID (session) or o:ID (scheduled)
-  --occurrence ID Start a pending scheduled plan occurrence
-  --sequence NAME|FILE
-                  Sequence name under sequences/ or a path to a sequence TOML
-  --time HH:MM    Schedule start time (local)
-  --from-date DATE, --to-date DATE
-                  Inclusive local date range for a schedule (default: same day)
-  --every-days N  Repeat every N days inside the date range (default 1)
-  --weekdays LIST Restrict occurrences to weekdays, e.g. mon,tue,wed (local)
-  --name NAME     Override the schedule display name
-
-Configuration
-=============
-File: ~/.config/focustime/config.toml (override path with FOCUSTIME_CONFIG).
-Restart the watcher after changing config: systemctl --user restart focustime-watcher.service
-
-[general]
-server = "http://127.0.0.1:5600"   # only used as a source for `focustime migrate`
-poll_seconds = 1
-heartbeat_seconds = 20
-idle_seconds = 180                 # AFK threshold; 0 uses the default 180
-
-[plan]
-notifications = true               # desktop notifications for plans/schedules
-notify_before_minutes = 5          # reminder before a block reaches planned time
-notify_after_every_minutes = 5     # overtime reminder interval
-notify_before_schedule_minutes = 5 # reminder before a scheduled plan starts
-insights_window_days = 30          # recent window for accuracy/deviation cards
-
-Categories
-==========
-Categories are defined in config.toml under [categories], using the same shape
-as ActivityWatch category settings. Without [categories], the embedded
-defaults are used. `focustime categories` prints the active categories and
-where they came from; `summary --by category` and `events --category ID` use
-the resulting category IDs.
-
-[categories]
-active_set_ids = ["main"]
-
-[[categories.category_sets]]
-id = "main"
-
-[[categories.category_sets.categories]]
-name = ["Work"]
-[categories.category_sets.categories.rule]
-type = "none"
-[categories.category_sets.categories.data]
-color = "#4ADE80"
-score = 10
-
-[[categories.category_sets.categories]]
-name = ["Work", "Programming"]
-[categories.category_sets.categories.rule]
-type = "regex"
-regex = "^code$|github|gitlab"
-ignore_case = true
-select_keys = ["app", "title"]
-priority = 20
-
-Rule keys: type = "regex" or "none"; regex; ignore_case; select_keys
-(["app", "title"]); priority/weight. data.color, data.score and data.ignore
-are inherited from parent categories. Legacy `classes` is also accepted.
-
-Plans and reusable sequences
-============================
-A sequence is a TOML file in ~/.config/focustime/sequences/<name>.toml.
-`focustime plan start NAME` (or a path to a .toml file) copies its blocks
-into a new running session. With no argument, `plan start` uses
-~/.config/focustime/plan.toml. Minimal sequence:
-
-name = "Deep work"
-
-[[blocks]]
-name = "Email"
-minutes = 25
-
-[[blocks]]
-name = "Code"
-minutes = 50
-
-Blocks are advanced manually with `focustime plan next`; `plan stop` ends
-the active session; `plan start` starts a new one. `plan status` shows the
-active session/blocks; `plan review --from TIME --to TIME` summarizes plans.
-`report --plan-key s:ID` selects an existing session; `o:ID` selects a
-scheduled occurrence. A session's planned blocks are shown in `report` and
-its `plan.insights` include recent planned-vs-actual/accuracy/deviation plus
-all-time streak and most-used sequence.
-
-Scheduled plans (occurrences)
-=============================
-A schedule materializes a sequence at a local time inside an inclusive date
-range. Required: --sequence, --time and --from-date. Optional: --to-date
-(defaults to --from-date), --every-days (default 1), --weekdays (default all
-days) and --name. Example:
-
-  focustime plan schedule --sequence deep-work --time 09:00 --from-date 2026-02-02 --to-date 2026-02-27 --every-days 1 --weekdays mon,tue,wed,thu,fri
-
-Overlapping occurrences are rejected. Pending occurrences never start
-automatically. The watcher notifies `notify_before_schedule_minutes` before
-the start with a Start action; start one manually with
-`focustime plan start --occurrence ID`. An occurrence not started by the
-local end of its day becomes `missed`. Discovery commands:
-`plan schedules` (list schedules), `plan occurrences [--from --to]` (list
-occurrences with IDs and status) and `plan unschedule ID` (remove a schedule).
-The schedule command returns the created schedule/occurrence IDs in JSON.
-
-Data and environment
-====================
-DB: ~/.local/share/focustime/focustime.db (override with FOCUSTIME_DB).
-Config: ~/.config/focustime/config.toml (override with FOCUSTIME_CONFIG).
-Sequences: <config dir>/sequences/<name>.toml (or an explicit file path).
-The watcher tracks Hyprland window/AFK intervals locally; no network or
-ActivityWatch server is needed at runtime. ActivityWatch is only read by
-`migrate`. JSON output is suitable for agents: pipe to jq or parse stdout.
-"##
-}
 
 fn parse_args(args: &[String]) -> Result<Opts, String> {
     let mut command = String::new();
@@ -1219,16 +1029,20 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("focustime {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
-        other => Err(format!("unknown command: {other}\n\n{}", help())),
+        other => Err(format!("unknown command: {other}\n\n{}", help::text(&[]))),
     }
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(topics) = help::request(&args) {
+        println!("{}", help::text(&topics));
+        return ExitCode::SUCCESS;
+    }
     match run(&args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if e == "__help__" => {
-            println!("{}", help());
+            println!("{}", help::text(&[]));
             ExitCode::SUCCESS
         }
         Err(e) => {
