@@ -561,7 +561,7 @@ pub fn build_chart(
     }
 }
 
-fn selection_for_range(
+pub(crate) fn selection_for_range(
     cfg: &Config,
     now: DateTime<Utc>,
     sel_start: i64,

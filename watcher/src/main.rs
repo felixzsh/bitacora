@@ -7,6 +7,7 @@ mod hyprland;
 mod idle;
 mod mask;
 mod migrate;
+mod plan;
 mod report;
 mod storage;
 
@@ -14,8 +15,8 @@ use chrono::{Local, NaiveDate, Utc};
 use config::{default_config_path, Config};
 use hyprland::Hyprland;
 use storage::{IntervalPayload, IntervalWriter, Storage};
-use std::path::PathBuf;
-use std::process::ExitCode;
+use std::path::{Path, PathBuf};
+use std::process::{ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
@@ -55,6 +56,7 @@ struct Opts {
     app: Option<String>,
     category: Option<String>,
     limit: Option<usize>,
+    extra: Vec<String>,
 }
 
 fn help() -> &'static str {
@@ -72,6 +74,8 @@ fn help() -> &'static str {
          [--type window|afk|all] [--app TEXT] [--category ID]\n\
          [--limit N]\n\
        focustime categories [--config PATH]\n\
+       focustime plan start [PLAN.toml] | next | status | stop\n\
+       focustime plan review [--from TIME] [--to TIME]\n\
        focustime migrate [--config PATH] [--from-db PATH] [--server URL]\n\
          [--window-bucket NAME] [--afk-bucket NAME] [--replace]\n\
          [--no-categories]\n\
@@ -84,6 +88,7 @@ fn help() -> &'static str {
        summary      Aggregated stats for any time range (JSON)\n\
        events       Window/AFK events for any time range, classified (JSON)\n\
        categories   Active categories and their source (JSON)\n\
+       plan         Time-block plan: start, next, status, stop, review (JSON)\n\
        migrate      Import window/AFK events and categories from ActivityWatch\n\
        version      Print the focustime version\n\
      \n\
@@ -136,6 +141,7 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
     let mut app = None;
     let mut category = None;
     let mut limit = None;
+    let mut extra = Vec::new();
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -332,6 +338,8 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
             other => {
                 if command.is_empty() {
                     command = other.to_string();
+                } else if command == "plan" || command == "migrate" {
+                    extra.push(other.to_string());
                 } else {
                     return Err(format!("unexpected argument: {other}"));
                 }
@@ -362,6 +370,7 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
         app,
         category,
         limit,
+        extra,
     })
 }
 
@@ -449,10 +458,61 @@ pub(crate) fn ensure_wayland_display() {
     }
 }
 
+fn send_notification(title: &str, body: &str, next: Option<(&Path, &Path)>) {
+    let mut omarchy_args = vec![
+        "--app-name".into(),
+        "Focustime".into(),
+        title.into(),
+        body.into(),
+    ];
+    if let Some((bin, cfg)) = next {
+        omarchy_args.extend([
+            "--action".into(),
+            "Next".into(),
+            bin.display().to_string(),
+            "plan".into(),
+            "next".into(),
+            "--config".into(),
+            cfg.display().to_string(),
+        ]);
+    }
+    let candidates: [(&str, Vec<String>); 2] = [
+        ("omarchy-notification-send", omarchy_args),
+        (
+            "notify-send",
+            vec![
+                "-a".into(),
+                "Focustime".into(),
+                title.into(),
+                body.into(),
+            ],
+        ),
+    ];
+    for (command, args) in candidates {
+        let sent = std::process::Command::new(command)
+            .args(&args)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false);
+        if sent {
+            return;
+        }
+    }
+}
+
 fn run_watch(opts: &Opts) -> Result<(), String> {
     let cfg = load_config(opts)?;
+    let cfg_path = config_path(opts);
+    let next_action = std::env::current_exe()
+        .ok()
+        .map(|bin| (bin, cfg_path.clone()));
     let db_path = storage::default_db_path();
     let storage = Storage::open(&db_path)?;
+    let plan_storage = Storage::open(&db_path)?;
+    let mut notify_state = plan::NotificationState::new();
+    let mut last_plan_check_ms = 0i64;
     let heartbeat_ms = (cfg.general.heartbeat_seconds * 1000.0).max(1000.0) as i64;
     let poll = Duration::from_secs_f64(cfg.general.poll_seconds.max(0.25));
 
@@ -521,6 +581,37 @@ fn run_watch(opts: &Opts) -> Result<(), String> {
                 Err(e) => {
                     eprintln!("[focustime] {}", e);
                 }
+            }
+        }
+
+        let check_ms = now_ms();
+        if check_ms - last_plan_check_ms >= 2000 {
+            last_plan_check_ms = check_ms;
+            match plan_storage.active_plan_session() {
+                Ok(Some((session, blocks))) => {
+                    if let Some(block) = blocks
+                        .iter()
+                        .find(|b| b.started_ms.is_some() && b.ended_ms.is_none())
+                    {
+                        for (title, body) in plan::collect_notifications(
+                            &cfg,
+                            &session,
+                            block,
+                            check_ms,
+                            &mut notify_state,
+                        ) {
+                            send_notification(
+                                &title,
+                                &body,
+                                next_action
+                                    .as_ref()
+                                    .map(|(bin, cfg)| (bin.as_path(), cfg.as_path())),
+                            );
+                        }
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => eprintln!("[focustime] plan: {e}"),
             }
         }
 
@@ -624,7 +715,17 @@ fn run_report(opts: &Opts) -> Result<(), String> {
         &afk_events,
         selection,
     );
-    let json = serde_json::to_string(&report).map_err(|e| e.to_string())?;
+    let plan_range = selection.unwrap_or((report.day_start_ms, now_ms + 1));
+    let plan_value = plan::report_value(
+        &storage,
+        &cfg,
+        plan_range.0,
+        plan_range.1,
+        now_ms,
+    )?;
+    let mut value = serde_json::to_value(&report).map_err(|e| e.to_string())?;
+    value["plan"] = serde_json::to_value(&plan_value).map_err(|e| e.to_string())?;
+    let json = serde_json::to_string(&value).map_err(|e| e.to_string())?;
     println!("{json}");
     Ok(())
 }
@@ -670,6 +771,45 @@ fn run_events(opts: &Opts) -> Result<(), String> {
     Ok(())
 }
 
+fn run_plan(opts: &Opts) -> Result<(), String> {
+    let (cfg, _) = load_query_config(opts)?;
+    let db_path = storage::default_db_path();
+    let storage = Storage::open(&db_path)?;
+    let action = opts
+        .extra
+        .first()
+        .map(String::as_str)
+        .ok_or_else(|| "usage: focustime plan start|next|status|stop|review".to_string())?;
+    let json = match action {
+        "start" => {
+            if opts.extra.len() > 2 {
+                return Err("usage: focustime plan start [PLAN.toml]".into());
+            }
+            let path = opts
+                .extra
+                .get(1)
+                .map(PathBuf::from)
+                .unwrap_or_else(plan::default_plan_path);
+            plan::start(&storage, &cfg, &path, now_ms())?
+        }
+        "next" => plan::next(&storage, &cfg, now_ms())?,
+        "status" => plan::status_json(&storage, &cfg, now_ms())?,
+        "stop" => plan::stop(&storage, now_ms())?,
+        "review" => {
+            let (from_ms, to_ms) =
+                api::resolve_range(opts.from.as_deref(), opts.to.as_deref(), now_ms())?;
+            plan::review_json(&storage, &cfg, from_ms, to_ms, now_ms())?
+        }
+        other => {
+            return Err(format!(
+                "unknown plan action: {other} (use start, next, status, stop or review)"
+            ))
+        }
+    };
+    println!("{json}");
+    Ok(())
+}
+
 fn run_categories(opts: &Opts) -> Result<(), String> {
     let (cfg, cfg_path) = load_query_config(opts)?;
     let path = if cfg_path.exists() {
@@ -711,6 +851,7 @@ fn run(args: &[String]) -> Result<(), String> {
         "summary" => run_summary(&opts),
         "events" => run_events(&opts),
         "categories" => run_categories(&opts),
+        "plan" => run_plan(&opts),
         "migrate" => run_migrate(&opts),
         "version" | "--version" => {
             println!("focustime {}", env!("CARGO_PKG_VERSION"));

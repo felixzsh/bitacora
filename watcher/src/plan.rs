@@ -1,0 +1,614 @@
+use crate::config::{default_config_path, Config};
+use crate::report;
+use crate::storage::{PlanBlock, PlanSession, Storage};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+pub const SCHEMA_VERSION: u32 = 1;
+
+pub fn default_plan_path() -> PathBuf {
+    default_config_path().with_file_name("plan.toml")
+}
+
+#[derive(Debug, Deserialize)]
+struct RawPlanFile {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    blocks: Vec<RawPlanBlock>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawPlanBlock {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default, alias = "duration")]
+    duration_minutes: Option<f64>,
+    #[serde(default)]
+    duration_seconds: Option<f64>,
+}
+
+pub struct PlanFile {
+    pub name: String,
+    pub blocks: Vec<(String, i64)>,
+}
+
+pub fn parse_plan(text: &str, source: &str) -> Result<PlanFile, String> {
+    let raw: RawPlanFile =
+        toml::from_str(text).map_err(|e| format!("invalid plan {source}: {e}"))?;
+    let name = raw
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Plan")
+        .to_string();
+    if raw.blocks.is_empty() {
+        return Err(format!("plan {source} has no blocks"));
+    }
+    let mut blocks = Vec::with_capacity(raw.blocks.len());
+    for (index, item) in raw.blocks.iter().enumerate() {
+        let block_name = item
+            .name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| format!("plan {source}: block {} has no name", index + 1))?
+            .to_string();
+        let seconds = if let Some(seconds) = item.duration_seconds {
+            seconds
+        } else if let Some(minutes) = item.duration_minutes {
+            minutes * 60.0
+        } else {
+            return Err(format!(
+                "plan {source}: block '{}' needs duration_minutes",
+                block_name
+            ));
+        };
+        if !seconds.is_finite() || seconds < 1.0 {
+            return Err(format!(
+                "plan {source}: block '{}' needs a positive duration",
+                block_name
+            ));
+        }
+        blocks.push((block_name, seconds.round() as i64));
+    }
+    Ok(PlanFile { name, blocks })
+}
+
+pub fn read_plan(path: &Path) -> Result<PlanFile, String> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("cannot read plan {}: {e}", path.display()))?;
+    parse_plan(&text, &path.display().to_string())
+}
+
+#[derive(Serialize)]
+struct PlanBlockView {
+    id: i64,
+    position: i64,
+    name: String,
+    status: String,
+    planned_seconds: f64,
+    started_ms: Option<i64>,
+    ended_ms: Option<i64>,
+    actual_seconds: f64,
+    focused_seconds: f64,
+    afk_seconds: f64,
+    productivity_score: f64,
+    categories: Vec<report::CategoryOut>,
+    apps: Vec<report::AppOut>,
+}
+
+#[derive(Serialize)]
+struct PlanSessionView {
+    id: i64,
+    name: String,
+    started_ms: i64,
+    ended_ms: Option<i64>,
+    is_active: bool,
+    source_path: Option<String>,
+    planned_seconds_total: f64,
+    actual_seconds_total: f64,
+    focused_seconds_total: f64,
+    blocks: Vec<PlanBlockView>,
+}
+
+#[derive(Serialize)]
+struct PlanStatusOut {
+    schema_version: u32,
+    now_ms: i64,
+    active: Option<PlanSessionView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    completed: Option<PlanSessionView>,
+}
+
+#[derive(Serialize)]
+struct PlanActionOut {
+    schema_version: u32,
+    now_ms: i64,
+    stopped: bool,
+}
+
+#[derive(Serialize)]
+struct PlanReviewOut {
+    schema_version: u32,
+    now_ms: i64,
+    from_ms: i64,
+    to_ms: i64,
+    sessions: Vec<PlanSessionView>,
+}
+
+#[derive(Serialize)]
+pub struct PlanReportValue {
+    schema_version: u32,
+    now_ms: i64,
+    active: Option<PlanSessionView>,
+    sessions: Vec<PlanSessionView>,
+}
+
+fn block_view(
+    cfg: &Config,
+    storage: &Storage,
+    block: &PlanBlock,
+    now_ms: i64,
+) -> Result<PlanBlockView, String> {
+    let (range_start, range_end, actual_seconds) = match (block.started_ms, block.ended_ms) {
+        (Some(start), Some(end)) => {
+            let end = end.max(start);
+            (start, end, (end - start) as f64 / 1000.0)
+        }
+        (Some(start), None) => {
+            let end = now_ms.max(start);
+            (start, end, (end - start) as f64 / 1000.0)
+        }
+        _ => (0, 0, 0.0),
+    };
+    let (categories, apps, focused_seconds, afk_seconds, productivity_score) =
+        if range_end > range_start {
+            let window_events = storage.window_events(range_start, range_end)?;
+            let afk_events = storage.afk_events(range_start, range_end)?;
+            let now_dt = DateTime::<Utc>::from_timestamp_millis(now_ms)
+                .unwrap_or_else(Utc::now);
+            let selection = report::selection_for_range(
+                cfg,
+                now_dt,
+                range_start,
+                range_end,
+                &window_events,
+                &afk_events,
+            );
+            (
+                selection.categories,
+                selection.apps,
+                selection.total_seconds,
+                selection.afk_seconds,
+                selection.productivity_score,
+            )
+        } else {
+            (Vec::new(), Vec::new(), 0.0, 0.0, 0.0)
+        };
+    Ok(PlanBlockView {
+        id: block.id,
+        position: block.position,
+        name: block.name.clone(),
+        status: block.status.clone(),
+        planned_seconds: block.planned_seconds as f64,
+        started_ms: block.started_ms,
+        ended_ms: block.ended_ms,
+        actual_seconds,
+        focused_seconds,
+        afk_seconds,
+        productivity_score,
+        categories,
+        apps,
+    })
+}
+
+fn session_view(
+    cfg: &Config,
+    storage: &Storage,
+    session: &PlanSession,
+    blocks: &[PlanBlock],
+    now_ms: i64,
+) -> Result<PlanSessionView, String> {
+    let mut views = Vec::with_capacity(blocks.len());
+    for block in blocks {
+        views.push(block_view(cfg, storage, block, now_ms)?);
+    }
+    let planned_seconds_total = views.iter().map(|b| b.planned_seconds).sum();
+    let actual_seconds_total = views.iter().map(|b| b.actual_seconds).sum();
+    let focused_seconds_total = views.iter().map(|b| b.focused_seconds).sum();
+    Ok(PlanSessionView {
+        id: session.id,
+        name: session.name.clone(),
+        started_ms: session.started_ms,
+        ended_ms: session.ended_ms,
+        is_active: session.ended_ms.is_none(),
+        source_path: session.source_path.clone(),
+        planned_seconds_total,
+        actual_seconds_total,
+        focused_seconds_total,
+        blocks: views,
+    })
+}
+
+fn active_view(
+    cfg: &Config,
+    storage: &Storage,
+    now_ms: i64,
+) -> Result<Option<PlanSessionView>, String> {
+    let Some((session, blocks)) = storage.active_plan_session()? else {
+        return Ok(None);
+    };
+    Ok(Some(session_view(cfg, storage, &session, &blocks, now_ms)?))
+}
+
+pub fn status_json(storage: &Storage, cfg: &Config, now_ms: i64) -> Result<String, String> {
+    let active = active_view(cfg, storage, now_ms)?;
+    serde_json::to_string(&PlanStatusOut {
+        schema_version: SCHEMA_VERSION,
+        now_ms,
+        active,
+        completed: None,
+    })
+    .map_err(|e| e.to_string())
+}
+
+pub fn start(
+    storage: &Storage,
+    cfg: &Config,
+    plan_path: &Path,
+    now_ms: i64,
+) -> Result<String, String> {
+    let plan = read_plan(plan_path)?;
+    let source = plan_path.display().to_string();
+    let (session, blocks) =
+        storage.start_plan_session(&plan.name, &plan.blocks, Some(&source), now_ms)?;
+    let view = session_view(cfg, storage, &session, &blocks, now_ms)?;
+    serde_json::to_string(&PlanStatusOut {
+        schema_version: SCHEMA_VERSION,
+        now_ms,
+        active: Some(view),
+        completed: None,
+    })
+    .map_err(|e| e.to_string())
+}
+
+pub fn next(storage: &Storage, cfg: &Config, now_ms: i64) -> Result<String, String> {
+    let Some((session, blocks)) = storage.next_plan_block(now_ms)? else {
+        return Err("no active plan session".into());
+    };
+    let view = session_view(cfg, storage, &session, &blocks, now_ms)?;
+    if session.ended_ms.is_some() {
+        serde_json::to_string(&PlanStatusOut {
+            schema_version: SCHEMA_VERSION,
+            now_ms,
+            active: None,
+            completed: Some(view),
+        })
+    } else {
+        serde_json::to_string(&PlanStatusOut {
+            schema_version: SCHEMA_VERSION,
+            now_ms,
+            active: Some(view),
+            completed: None,
+        })
+    }
+    .map_err(|e| e.to_string())
+}
+
+pub fn stop(storage: &Storage, now_ms: i64) -> Result<String, String> {
+    let stopped = storage.stop_plan_session(now_ms)?;
+    if !stopped {
+        return Err("no active plan session".into());
+    }
+    serde_json::to_string(&PlanActionOut {
+        schema_version: SCHEMA_VERSION,
+        now_ms,
+        stopped,
+    })
+    .map_err(|e| e.to_string())
+}
+
+pub fn review_json(
+    storage: &Storage,
+    cfg: &Config,
+    from_ms: i64,
+    to_ms: i64,
+    now_ms: i64,
+) -> Result<String, String> {
+    let mut sessions = Vec::new();
+    for (session, blocks) in storage.plan_sessions_between(from_ms, to_ms)? {
+        sessions.push(session_view(cfg, storage, &session, &blocks, now_ms)?);
+    }
+    serde_json::to_string(&PlanReviewOut {
+        schema_version: SCHEMA_VERSION,
+        now_ms,
+        from_ms,
+        to_ms,
+        sessions,
+    })
+    .map_err(|e| e.to_string())
+}
+
+pub fn report_value(
+    storage: &Storage,
+    cfg: &Config,
+    from_ms: i64,
+    to_ms: i64,
+    now_ms: i64,
+) -> Result<PlanReportValue, String> {
+    let active = active_view(cfg, storage, now_ms)?;
+    let mut sessions = Vec::new();
+    for (session, blocks) in storage.plan_sessions_between(from_ms, to_ms)? {
+        sessions.push(session_view(cfg, storage, &session, &blocks, now_ms)?);
+    }
+    Ok(PlanReportValue {
+        schema_version: SCHEMA_VERSION,
+        now_ms,
+        active,
+        sessions,
+    })
+}
+
+pub struct NotificationState {
+    session_id: Option<i64>,
+    seen: HashSet<String>,
+}
+
+impl NotificationState {
+    pub fn new() -> Self {
+        Self {
+            session_id: None,
+            seen: HashSet::new(),
+        }
+    }
+}
+
+fn minutes_text(seconds: i64) -> String {
+    let minutes = seconds as f64 / 60.0;
+    if (minutes.fract()).abs() < f64::EPSILON {
+        format!("{}", minutes as i64)
+    } else {
+        format!("{minutes:.1}")
+    }
+}
+
+pub fn collect_notifications(
+    cfg: &Config,
+    session: &PlanSession,
+    block: &PlanBlock,
+    now_ms: i64,
+    state: &mut NotificationState,
+) -> Vec<(String, String)> {
+    if !cfg.plan.notifications {
+        return Vec::new();
+    }
+    if state.session_id != Some(session.id) {
+        state.session_id = Some(session.id);
+        state.seen.clear();
+    }
+    let Some(start) = block.started_ms else {
+        return Vec::new();
+    };
+    let elapsed_ms = now_ms - start;
+    if elapsed_ms < 0 {
+        return Vec::new();
+    }
+    let planned_ms = block.planned_seconds.saturating_mul(1000);
+    let mut out = Vec::new();
+    let before_minutes = cfg.plan.notify_before_minutes as i64;
+    if before_minutes > 0 {
+        let before_ms = planned_ms - before_minutes * 60_000;
+        if elapsed_ms >= before_ms && elapsed_ms < planned_ms {
+            let key = format!("before:{}", block.id);
+            if state.seen.insert(key) {
+                out.push((
+                    session.name.clone(),
+                    format!("{} ends in {} minutes", block.name, before_minutes),
+                ));
+            }
+        }
+    }
+    if elapsed_ms >= planned_ms {
+        let over_ms = elapsed_ms - planned_ms;
+        let interval_ms = cfg.plan.notify_after_every_minutes as i64 * 60_000;
+        let intervals = if interval_ms > 0 { over_ms / interval_ms } else { 0 };
+        if intervals == 0 {
+            let key = format!("at:{}", block.id);
+            if state.seen.insert(key) {
+                out.push((
+                    session.name.clone(),
+                    format!(
+                        "{} reached {} minutes",
+                        block.name,
+                        minutes_text(block.planned_seconds)
+                    ),
+                ));
+            }
+        } else {
+            let key = format!("overtime:{}:{}", block.id, intervals);
+            if state.seen.insert(key) {
+                out.push((
+                    session.name.clone(),
+                    format!(
+                        "Overtime: +{}m for {}",
+                        over_ms / 60_000,
+                        block.name
+                    ),
+                ));
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::categories::Categories;
+    use serde_json::json;
+    use std::path::PathBuf;
+
+    fn temp_path(tag: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "focustime-plan-{}-{tag}-{nanos}.db",
+            std::process::id()
+        ))
+    }
+
+    fn test_cfg() -> Config {
+        let mut cfg = Config::default();
+        cfg.categories = Categories::from_settings(&json!({
+            "classes": [
+                {"name": ["Dev"], "rule": {"type": "regex", "regex": "^code$",
+                 "select_keys": ["app"]}, "data": {"color": "#7aa2f7"}},
+                {"name": ["Web"], "rule": {"type": "regex", "regex": "^firefox$",
+                 "select_keys": ["app"]}, "data": {"color": "#7dcfff"}},
+                {"name": ["Uncategorized"], "rule": {"type": "none"}}
+            ]
+        }))
+        .unwrap();
+        cfg.categories_configured = true;
+        cfg
+    }
+
+    #[test]
+    fn parses_toml_plans_and_rejects_invalid_ones() {
+        let plan = parse_plan(
+            r#"
+name = "Morning"
+[[blocks]]
+name = "Design"
+duration_minutes = 45
+[[blocks]]
+name = "Code"
+duration = 1.5
+"#,
+            "test.toml",
+        )
+        .unwrap();
+        assert_eq!(plan.name, "Morning");
+        assert_eq!(plan.blocks.len(), 2);
+        assert_eq!(plan.blocks[0].1, 2700);
+        assert_eq!(plan.blocks[1].1, 90);
+        assert!(parse_plan("", "empty.toml").is_err());
+        assert!(parse_plan(
+            "[[blocks]]\nname = \"x\"\nduration_minutes = 0\n",
+            "bad.toml"
+        )
+        .is_err());
+        assert!(parse_plan("[[blocks]]\nname = \"x\"\n", "bad2.toml").is_err());
+    }
+
+    #[test]
+    fn plan_session_lifecycle_and_review_stats() {
+        let path = temp_path("flow");
+        let storage = Storage::open(&path).unwrap();
+        let cfg = test_cfg();
+        let t0 = 1_700_000_000_000i64;
+        let (session, blocks) = storage
+            .start_plan_session(
+                "Morning",
+                &[("Design".into(), 1800), ("Code".into(), 900)],
+                Some("plan.toml"),
+                t0,
+            )
+            .unwrap();
+        assert_eq!(session.name, "Morning");
+        assert_eq!(blocks[0].status, "active");
+        assert_eq!(blocks[1].status, "pending");
+        assert!(storage
+            .start_plan_session("Other", &[("X".into(), 60)], None, t0)
+            .is_err());
+
+        // Work happens during the first block.
+        storage
+            .import_window_event(t0 + 60_000, t0 + 660_000, "code", "main.rs", true)
+            .unwrap();
+        let status: serde_json::Value =
+            serde_json::from_str(&status_json(&storage, &cfg, t0 + 660_000).unwrap()).unwrap();
+        let block = &status["active"]["blocks"][0];
+        assert_eq!(block["actual_seconds"], 660.0);
+        assert_eq!(block["focused_seconds"], 600.0);
+        assert_eq!(block["categories"][0]["id"], "Dev");
+
+        // Next closes block 1 and starts block 2.
+        let next_json: serde_json::Value =
+            serde_json::from_str(&next(&storage, &cfg, t0 + 660_000).unwrap()).unwrap();
+        assert_eq!(next_json["active"]["blocks"][0]["status"], "done");
+        assert_eq!(next_json["active"]["blocks"][0]["ended_ms"], t0 + 660_000);
+        assert_eq!(next_json["active"]["blocks"][1]["status"], "active");
+
+        // Last next finishes the session.
+        let done: serde_json::Value =
+            serde_json::from_str(&next(&storage, &cfg, t0 + 800_000).unwrap()).unwrap();
+        assert!(done["active"].is_null());
+        assert_eq!(done["completed"]["ended_ms"], t0 + 800_000);
+        assert_eq!(done["completed"]["blocks"][1]["ended_ms"], t0 + 800_000);
+
+        let review: serde_json::Value = serde_json::from_str(
+            &review_json(&storage, &cfg, t0 - 1000, t0 + 900_000, t0 + 900_000).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(review["sessions"][0]["name"], "Morning");
+
+        let planned = storage
+            .start_plan_session("Evening", &[("Read".into(), 300)], None, t0 + 900_000)
+            .unwrap();
+        assert_eq!(planned.0.name, "Evening");
+        assert!(storage.stop_plan_session(t0 + 960_000).unwrap());
+        assert!(storage.active_plan_session().unwrap().is_none());
+        assert!(!storage.stop_plan_session(t0 + 970_000).unwrap());
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn notifications_fire_before_at_and_overtime_once() {
+        let mut cfg = Config::default();
+        cfg.plan.notify_before_minutes = 5;
+        cfg.plan.notify_after_every_minutes = 5;
+        let session = PlanSession {
+            id: 1,
+            name: "Morning".into(),
+            started_ms: 0,
+            ended_ms: None,
+            source_path: None,
+        };
+        let block = PlanBlock {
+            id: 7,
+            session_id: 1,
+            position: 0,
+            name: "Design".into(),
+            planned_seconds: 1800,
+            started_ms: Some(0),
+            ended_ms: None,
+            status: "active".into(),
+        };
+        let mut state = NotificationState::new();
+        // 20m in: nothing yet.
+        assert!(collect_notifications(&cfg, &session, &block, 1_200_000, &mut state).is_empty());
+        // 26m in: before notification (5m left).
+        let before = collect_notifications(&cfg, &session, &block, 1_560_000, &mut state);
+        assert_eq!(before.len(), 1);
+        assert!(before[0].1.contains("ends in 5 minutes"));
+        assert!(collect_notifications(&cfg, &session, &block, 1_590_000, &mut state).is_empty());
+        // 30m in: reached planned.
+        let at = collect_notifications(&cfg, &session, &block, 1_800_000, &mut state);
+        assert_eq!(at.len(), 1);
+        assert!(at[0].1.contains("reached 30 minutes"));
+        assert!(collect_notifications(&cfg, &session, &block, 1_830_000, &mut state).is_empty());
+        // 36m in: 5m overtime interval.
+        let over = collect_notifications(&cfg, &session, &block, 2_160_000, &mut state);
+        assert_eq!(over.len(), 1);
+        assert!(over[0].1.contains("Overtime: +6m"));
+        cfg.plan.notifications = false;
+        assert!(collect_notifications(&cfg, &session, &block, 2_500_000, &mut state).is_empty());
+    }
+}

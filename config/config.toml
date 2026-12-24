@@ -14,6 +14,14 @@ heartbeat_seconds = 20
 # Mark as away after this many idle seconds. AFK is always active: 0 uses 180.
 idle_seconds = 180
 
+[plan]
+# Desktop notifications for the active time-block plan.
+notifications = true
+# Minutes before a block's planned duration to remind you.
+notify_before_minutes = 5
+# Overtime reminder interval (minutes) after reaching the planned duration.
+notify_after_every_minutes = 5
+
 # Categories
 # ----------
 # Categories are defined here with the same shape as ActivityWatch's settings

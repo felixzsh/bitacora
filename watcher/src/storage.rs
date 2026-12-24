@@ -29,6 +29,24 @@ CREATE TABLE IF NOT EXISTS afk_events (
 );
 CREATE INDEX IF NOT EXISTS afk_events_range_idx
     ON afk_events(start_ms, end_ms);
+CREATE TABLE IF NOT EXISTS plan_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    started_ms INTEGER NOT NULL,
+    ended_ms INTEGER,
+    source_path TEXT
+);
+CREATE TABLE IF NOT EXISTS plan_blocks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL REFERENCES plan_sessions(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    planned_seconds INTEGER NOT NULL,
+    started_ms INTEGER,
+    ended_ms INTEGER
+);
+CREATE INDEX IF NOT EXISTS plan_blocks_session_idx
+    ON plan_blocks(session_id, position);
 INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', '1');
 ";
 
@@ -49,6 +67,27 @@ pub fn default_db_path() -> PathBuf {
         })
         .unwrap_or_else(|| PathBuf::from("."));
     base.join("focustime").join("focustime.db")
+}
+
+#[derive(Debug, Clone)]
+pub struct PlanSession {
+    pub id: i64,
+    pub name: String,
+    pub started_ms: i64,
+    pub ended_ms: Option<i64>,
+    pub source_path: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PlanBlock {
+    pub id: i64,
+    pub session_id: i64,
+    pub position: i64,
+    pub name: String,
+    pub planned_seconds: i64,
+    pub started_ms: Option<i64>,
+    pub ended_ms: Option<i64>,
+    pub status: String,
 }
 
 pub struct Storage {
@@ -224,6 +263,247 @@ impl Storage {
             duration: (end.max(start) - start) as f64 / 1000.0,
             data,
         }))
+    }
+
+    fn load_plan_blocks(&self, session_id: i64) -> Result<Vec<PlanBlock>, String> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT id, session_id, position, name, planned_seconds,
+                        started_ms, ended_ms FROM plan_blocks
+                 WHERE session_id = ?1 ORDER BY position, id",
+            )
+            .map_err(|e| format!("query plan_blocks: {e}"))?;
+        let rows = stmt
+            .query_map([session_id], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, i64>(4)?,
+                    row.get::<_, Option<i64>>(5)?,
+                    row.get::<_, Option<i64>>(6)?,
+                ))
+            })
+            .map_err(|e| format!("query plan_blocks: {e}"))?;
+        let mut blocks = Vec::new();
+        for row in rows {
+            let (id, session_id, position, name, planned_seconds, started_ms, ended_ms) =
+                row.map_err(|e| format!("read plan_blocks: {e}"))?;
+            let status = if ended_ms.is_some() {
+                "done"
+            } else if started_ms.is_some() {
+                "active"
+            } else {
+                "pending"
+            };
+            blocks.push(PlanBlock {
+                id,
+                session_id,
+                position,
+                name,
+                planned_seconds,
+                started_ms,
+                ended_ms,
+                status: status.to_string(),
+            });
+        }
+        Ok(blocks)
+    }
+
+    fn load_plan_session(&self, session_id: i64) -> Result<(PlanSession, Vec<PlanBlock>), String> {
+        let session = self
+            .conn
+            .query_row(
+                "SELECT id, name, started_ms, ended_ms, source_path
+                 FROM plan_sessions WHERE id = ?1",
+                [session_id],
+                |row| {
+                    Ok(PlanSession {
+                        id: row.get(0)?,
+                        name: row.get(1)?,
+                        started_ms: row.get(2)?,
+                        ended_ms: row.get(3)?,
+                        source_path: row.get(4)?,
+                    })
+                },
+            )
+            .map_err(|e| format!("load plan session: {e}"))?;
+        let blocks = self.load_plan_blocks(session_id)?;
+        Ok((session, blocks))
+    }
+
+    pub fn active_plan_session(
+        &self,
+    ) -> Result<Option<(PlanSession, Vec<PlanBlock>)>, String> {
+        let id: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT id FROM plan_sessions WHERE ended_ms IS NULL
+                 ORDER BY id DESC LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("active plan session: {e}"))?;
+        match id {
+            Some(id) => Ok(Some(self.load_plan_session(id)?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn plan_sessions_between(
+        &self,
+        from_ms: i64,
+        to_ms: i64,
+    ) -> Result<Vec<(PlanSession, Vec<PlanBlock>)>, String> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT id FROM plan_sessions
+                 WHERE started_ms < ?2 AND (ended_ms IS NULL OR ended_ms > ?1)
+                 ORDER BY started_ms, id",
+            )
+            .map_err(|e| format!("query plan_sessions: {e}"))?;
+        let ids: Vec<i64> = stmt
+            .query_map(params![from_ms, to_ms], |row| row.get(0))
+            .map_err(|e| format!("query plan_sessions: {e}"))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("read plan_sessions: {e}"))?;
+        let mut out = Vec::new();
+        for id in ids {
+            out.push(self.load_plan_session(id)?);
+        }
+        Ok(out)
+    }
+
+    pub fn start_plan_session(
+        &self,
+        name: &str,
+        blocks: &[(String, i64)],
+        source_path: Option<&str>,
+        now_ms: i64,
+    ) -> Result<(PlanSession, Vec<PlanBlock>), String> {
+        if blocks.is_empty() {
+            return Err("the plan must contain at least one block".into());
+        }
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| format!("plan transaction: {e}"))?;
+        let active: Option<i64> = tx
+            .query_row(
+                "SELECT id FROM plan_sessions WHERE ended_ms IS NULL LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("active plan session: {e}"))?;
+        if active.is_some() {
+            return Err(
+                "a plan session is already active (use `focustime plan next` or `plan stop`)"
+                    .into(),
+            );
+        }
+        tx.execute(
+            "INSERT INTO plan_sessions(name, started_ms, ended_ms, source_path)
+             VALUES (?1, ?2, NULL, ?3)",
+            params![name, now_ms, source_path],
+        )
+        .map_err(|e| format!("start plan session: {e}"))?;
+        let session_id = tx.last_insert_rowid();
+        for (index, (block_name, planned_seconds)) in blocks.iter().enumerate() {
+            let active_start = if index == 0 { Some(now_ms) } else { None };
+            tx.execute(
+                "INSERT INTO plan_blocks\n                 (session_id, position, name, planned_seconds, started_ms)\n                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![session_id, index as i64, block_name, planned_seconds, active_start],
+            )
+            .map_err(|e| format!("start plan block: {e}"))?;
+        }
+        tx.commit().map_err(|e| format!("commit plan: {e}"))?;
+        self.load_plan_session(session_id)
+    }
+
+    pub fn next_plan_block(
+        &self,
+        now_ms: i64,
+    ) -> Result<Option<(PlanSession, Vec<PlanBlock>)>, String> {
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| format!("plan transaction: {e}"))?;
+        let session_id: Option<i64> = tx
+            .query_row(
+                "SELECT id FROM plan_sessions WHERE ended_ms IS NULL
+                 ORDER BY id DESC LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("active plan session: {e}"))?;
+        let Some(session_id) = session_id else {
+            return Ok(None);
+        };
+        tx.execute(
+            "UPDATE plan_blocks SET ended_ms = ?1\n             WHERE session_id = ?2 AND started_ms IS NOT NULL AND ended_ms IS NULL",
+            params![now_ms, session_id],
+        )
+        .map_err(|e| format!("finish active block: {e}"))?;
+        let next_id: Option<i64> = tx
+            .query_row(
+                "SELECT id FROM plan_blocks\n                 WHERE session_id = ?1 AND started_ms IS NULL
+                 ORDER BY position, id LIMIT 1",
+                [session_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("next plan block: {e}"))?;
+        if let Some(next_id) = next_id {
+            tx.execute(
+                "UPDATE plan_blocks SET started_ms = ?1 WHERE id = ?2",
+                params![now_ms, next_id],
+            )
+            .map_err(|e| format!("start next block: {e}"))?;
+        } else {
+            tx.execute(
+                "UPDATE plan_sessions SET ended_ms = ?1 WHERE id = ?2",
+                params![now_ms, session_id],
+            )
+            .map_err(|e| format!("finish plan session: {e}"))?;
+        }
+        tx.commit().map_err(|e| format!("commit plan: {e}"))?;
+        Ok(Some(self.load_plan_session(session_id)?))
+    }
+
+    pub fn stop_plan_session(&self, now_ms: i64) -> Result<bool, String> {
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| format!("plan transaction: {e}"))?;
+        let session_id: Option<i64> = tx
+            .query_row(
+                "SELECT id FROM plan_sessions WHERE ended_ms IS NULL\n                 ORDER BY id DESC LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("active plan session: {e}"))?;
+        let Some(session_id) = session_id else {
+            return Ok(false);
+        };
+        tx.execute(
+            "UPDATE plan_blocks SET ended_ms = ?1\n             WHERE session_id = ?2 AND started_ms IS NOT NULL AND ended_ms IS NULL",
+            params![now_ms, session_id],
+        )
+        .map_err(|e| format!("finish active block: {e}"))?;
+        tx.execute(
+            "UPDATE plan_sessions SET ended_ms = ?1 WHERE id = ?2",
+            params![now_ms, session_id],
+        )
+        .map_err(|e| format!("finish plan session: {e}"))?;
+        tx.commit().map_err(|e| format!("commit plan: {e}"))?;
+        Ok(true)
     }
 
     pub fn clear_events(&self) -> Result<(), String> {

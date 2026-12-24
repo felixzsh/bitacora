@@ -22,10 +22,30 @@ impl Default for General {
     }
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct PlanConfig {
+    pub notifications: bool,
+    pub notify_before_minutes: u32,
+    pub notify_after_every_minutes: u32,
+}
+
+impl Default for PlanConfig {
+    fn default() -> Self {
+        Self {
+            notifications: true,
+            notify_before_minutes: 5,
+            notify_after_every_minutes: 5,
+        }
+    }
+}
+
 #[derive(Debug, Default, Deserialize)]
 struct RawConfig {
     #[serde(default)]
     general: General,
+    #[serde(default)]
+    plan: PlanConfig,
     /// Optional `[categories]` table mirroring ActivityWatch's settings shape
     /// (`category_sets` + `active_set_ids`, or legacy `classes`).
     #[serde(default)]
@@ -35,6 +55,7 @@ struct RawConfig {
 #[derive(Debug, Clone)]
 pub struct Config {
     pub general: General,
+    pub plan: PlanConfig,
     /// Locally defined categories from `[categories]`; otherwise filled from
     /// ActivityWatch settings by `focustime report`.
     pub categories: Categories,
@@ -46,6 +67,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             general: General::default(),
+            plan: PlanConfig::default(),
             categories: Categories::empty(),
             categories_configured: false,
             loaded_from: None,
@@ -94,6 +116,12 @@ fn categories_from_toml(
     Ok((categories, true))
 }
 
+fn normalize_plan(mut plan: PlanConfig) -> PlanConfig {
+    plan.notify_before_minutes = plan.notify_before_minutes.min(1440);
+    plan.notify_after_every_minutes = plan.notify_after_every_minutes.clamp(1, 1440);
+    plan
+}
+
 fn normalize_general(mut general: General) -> General {
     if general.server.trim().is_empty() {
         general.server = "http://127.0.0.1:5600".into();
@@ -124,6 +152,7 @@ impl Config {
             categories_from_toml(raw.categories, path)?;
         Ok(Config {
             general: normalize_general(raw.general),
+            plan: normalize_plan(raw.plan),
             categories,
             categories_configured,
             loaded_from,
@@ -137,6 +166,7 @@ impl Config {
             categories_from_toml(raw.categories, path)?;
         Ok(Config {
             general: normalize_general(raw.general),
+            plan: normalize_plan(raw.plan),
             categories,
             categories_configured,
             loaded_from: None,
@@ -236,6 +266,23 @@ color = "#7dcfff"
         assert!(c.categories_configured);
         let idx = c.categories.classify("firefox", "News");
         assert_eq!(c.categories.info(idx).0, "Web");
+    }
+
+    #[test]
+    fn plan_defaults_and_overrides_are_loaded() {
+        let defaults = Config::from_toml("", Path::new("test.toml")).unwrap();
+        assert!(defaults.plan.notifications);
+        assert_eq!(defaults.plan.notify_before_minutes, 5);
+        assert_eq!(defaults.plan.notify_after_every_minutes, 5);
+
+        let custom = Config::from_toml(
+            "[plan]\nnotifications = false\nnotify_before_minutes = 0\nnotify_after_every_minutes = 0\n",
+            Path::new("test.toml"),
+        )
+        .unwrap();
+        assert!(!custom.plan.notifications);
+        assert_eq!(custom.plan.notify_before_minutes, 0);
+        assert_eq!(custom.plan.notify_after_every_minutes, 1);
     }
 
     #[test]

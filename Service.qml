@@ -53,6 +53,7 @@ Item {
     property bool pendingRefresh: false
 
     property var report: null
+    property bool planBusy: false
     property bool loading: false
     property string error: ""
     property string stdoutText: ""
@@ -208,6 +209,16 @@ Item {
         root.checkSetup()
     }
 
+    function planNext() {
+        if (root.planBusy || root.setupState !== "ready")
+            return
+        root.planBusy = true
+        planProc.command = ["/bin/bash", "-c",
+            'bin="$1"; cfg="$2"; exec "$bin" plan next --config "$cfg"',
+            "focustime-plan", root.binPath, root.configPath]
+        planProc.running = true
+    }
+
     function refresh() {
         if (root.setupState !== "ready") {
             if (root.setupRunning)
@@ -325,6 +336,18 @@ Item {
             } else {
                 root.setupState = "failed"
             }
+        }
+    }
+
+    Process {
+        id: planProc
+        running: false
+        command: []
+        stdout: StdioCollector { waitForEnd: true }
+        stderr: StdioCollector { waitForEnd: true }
+        onExited: function (exitCode) {
+            root.planBusy = false
+            root.refresh()
         }
     }
 
