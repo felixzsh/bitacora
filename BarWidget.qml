@@ -363,6 +363,18 @@ BarWidget {
         ? Style.space(6) : root.chartSpacing
     readonly property bool showPlanNext: root.planChartMode
         && !!root.planSelected && root.planSelected.is_active === true
+    readonly property int planActiveBlockIndex: {
+        for (var i = 0; i < root.planSelectedBlocks.length; ++i)
+            if (String((root.planSelectedBlocks[i] || {}).status || "")
+                    === "active")
+                return i
+        return -1
+    }
+    readonly property bool planNowVisible: root.planChartMode
+        && !!root.planSelected && root.planSelected.is_active === true
+        && root.planActiveBlockIndex >= 0
+    readonly property int chartNowIndex: root.planChartMode
+        ? root.planActiveBlockIndex : root.chartCurrentIndex
     readonly property var sunburstModel: Sunburst.build(
         root.categories, Commons.Color.accent)
     readonly property var sunburstParents: root.sunburstModel.parents
@@ -2144,9 +2156,10 @@ BarWidget {
 
                         Canvas {
                             id: nowLine
-                            visible: !root.planChartMode
-                                && root.chartCurrentIndex >= 0
-                            x: root.chartCurrentIndex * (chartArea.barWidth
+                            visible: root.planChartMode
+                                ? root.planNowVisible
+                                : root.chartCurrentIndex >= 0
+                            x: root.chartNowIndex * (chartArea.barWidth
                                 + root.chartActiveSpacing)
                                 + chartArea.barWidth / 2 - width / 2
                             y: -Style.space(2)
@@ -2167,6 +2180,9 @@ BarWidget {
                             Connections {
                                 target: root
                                 function onTextColorChanged() {
+                                    nowLine.requestPaint()
+                                }
+                                function onChartNowIndexChanged() {
                                     nowLine.requestPaint()
                                 }
                             }
