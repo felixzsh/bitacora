@@ -2351,8 +2351,9 @@ BarWidget {
                             anchors.verticalCenter: parent.verticalCenter
                             width: vizRow.columnWidth
                             height: Style.space(24)
-                            readonly property real tagMaxWidth: Math.max(
-                                Style.space(40), width - topDropdown.width
+                            readonly property real rowRightInset: Style.space(6)
+                            readonly property real tagMaxWidth: Math.max(0,
+                                width - rowRightInset - topDropdown.width
                                     - Style.space(4))
 
                             Dropdown {
@@ -2385,6 +2386,7 @@ BarWidget {
                                 id: appFilterTag
                                 visible: root.appFilter.length > 0
                                 anchors.right: parent.right
+                                anchors.rightMargin: parent.rowRightInset
                                 anchors.verticalCenter: parent.verticalCenter
                                 height: Style.space(24)
                                 width: Math.min(parent.tagMaxWidth,
