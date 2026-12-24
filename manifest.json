@@ -5,7 +5,7 @@
   "version": "0.3.0",
   "author": "felixzsh",
   "license": "MIT",
-  "description": "Focustime — where your time goes on Omarchy: focused time per app and category, a day timeline, a 7-day trend and insights in the bar.",
+  "description": "Focustime — where your time goes on Omarchy: focused time per app and category, a stacked Day/Week/Month chart, time-block plans and insights in the bar.",
   "kinds": ["service", "bar-widget"],
   "keepLoaded": true,
   "entryPoints": {

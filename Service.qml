@@ -50,6 +50,7 @@ Item {
     property string anchor: ""
     property double selectionStartMs: -1
     property double selectionEndMs: -1
+    property int planSessionId: -1
     property bool pendingRefresh: false
 
     property var report: null
@@ -85,14 +86,51 @@ Item {
     readonly property double todaySeconds: today ? Number(today.total_seconds || 0) : 0
 
     function setView(next) {
-        if (next !== "day" && next !== "week" && next !== "month")
+        if (next !== "plan" && next !== "day"
+                && next !== "week" && next !== "month")
             return
         if (root.view === next)
             return
         root.view = next
         root.selectionStartMs = -1
         root.selectionEndMs = -1
+        if (next === "plan")
+            root.planSessionId = -1
         root.refresh()
+    }
+
+    function planSelect(sessionId) {
+        var id = Number(sessionId)
+        if (!(id > 0) || root.view !== "plan")
+            return
+        if (root.planSessionId === id)
+            return
+        root.planSessionId = id
+        root.selectionStartMs = -1
+        root.selectionEndMs = -1
+        root.refresh()
+    }
+
+    function syncPlanView(report) {
+        if (root.view !== "plan")
+            return
+        var plan = report && report.plan ? report.plan : null
+        var selected = plan && plan.selected ? plan.selected : null
+        if (!selected) {
+            root.planSessionId = -1
+            return
+        }
+        root.planSessionId = Number(selected.id || -1)
+        if (selected.started_ms) {
+            var d = new Date(Number(selected.started_ms))
+            if (!isNaN(d.getTime())) {
+                var nextAnchor = root.dateKey(d)
+                if (nextAnchor !== root.anchor) {
+                    root.anchor = nextAnchor
+                    root.pendingRefresh = true
+                }
+            }
+        }
     }
 
     function selectRange(startMs, endMs) {
@@ -238,13 +276,16 @@ Item {
         // otherwise the watcher binary asks ActivityWatch. Extra arguments
         // carry the selected chart bar interval.
         var extra = []
+        if (root.view === "plan" && root.planSessionId > 0)
+            extra.push("--plan-session", String(root.planSessionId))
         if (root.selectionStartMs >= 0
                 && root.selectionEndMs > root.selectionStartMs) {
-            extra = [
+            extra = extra.concat([
                 "--select-start-ms", String(Math.round(root.selectionStartMs)),
                 "--select-end-ms", String(Math.round(root.selectionEndMs))
-            ]
+            ])
         }
+        var backendView = root.view === "plan" ? "day" : root.view
         var refreshScript = 'bin="$1"; cfg="$2"; marker="$3"; '
             + 'mock="$4"; view="$5"; anchor="$6"; shift 6; '
             + 'if [ -f "$marker" ]; then '
@@ -255,7 +296,7 @@ Item {
         proc.command = [
             "/bin/bash", "-c", refreshScript,
             "focustime", root.binPath, root.configPath, root.mockPath,
-            root.mockScript, root.view, root.anchor
+            root.mockScript, backendView, root.anchor
         ].concat(extra)
         proc.running = true
     }
@@ -372,6 +413,7 @@ Item {
                     var parsed = JSON.parse(root.stdoutText)
                     if (parsed && typeof parsed === "object") {
                         root.report = parsed
+                        root.syncPlanView(parsed)
                         root.error = ""
                         root.lastUpdated = Date.now()
                     } else {

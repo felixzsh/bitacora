@@ -48,20 +48,22 @@ specific buckets.
 
 - Left click: open or close the panel
 - Right click: toggle icon-only mode
-- In the panel: **Day | Week | Month** and the arrows pick the chart range;
-  bars are stacked by category (hours in Day, days in Week/Month). Click a
-  colored segment to filter categories, apps and insights to that
-  hour/day plus that category; click below the bar or on the empty slot to
-  filter the whole hour/day; click the same selection again to clear it. The
-  sunburst shows parent categories in its inner ring and children in the outer
-  ring; click a parent to filter Apps to all its children, or click a child to
-  filter that child (click again to clear). Click an app in **Apps** to see
-  only that app's **Titles** (a tag with `×` clears it). Use the **Apps**
-  dropdown to switch the right column between **Apps** and **Titles**. The two
-  cards under the chart page insights
-  automatically every 20 seconds, and the `‹` `›` buttons move them by hand;
-  the yesterday comparison turns green
-  with `+` when today is higher and red with `-` when lower.
+- In the panel: **Plan | Day | Week | Month** picks the chart grouping;
+  bars are stacked by category (plan blocks in Plan, hours in Day, days in
+  Week/Month). Click a colored segment to filter categories, apps and insights
+  to that block/hour/day plus that category; click below the bar or on the
+  empty slot to filter the whole block/hour/day; click the same selection
+  again to clear it. In Plan the arrows move to the previous/next plan session
+  (same day or skipping days) and **Next** appears beside the chart while the
+  shown plan is active. The sunburst shows parent categories in its inner ring
+  and children in the outer ring; click a parent to filter Apps to all its
+  children, or click a child to filter that child (click again to clear). Click
+  an app in **Apps** to see only that app's **Titles** (a tag with `×` clears
+  it). Use the **Apps** dropdown to switch the right column between **Apps**
+  and **Titles**. The two cards under the chart page insights automatically
+  every 20 seconds, and the `‹` `›` buttons move them by hand; the yesterday
+  comparison turns green with `+` when today is higher and red with `-` when
+  lower.
 
 ## Time-block plans
 
@@ -93,13 +95,18 @@ watcher sends desktop notifications before a block reaches its planned
 duration and on overtime (`[plan]` in `config.toml`), with a **Next** action
 button when sent through `omarchy-notification-send`.
 
-While a plan is active, the bar widget replaces today's time with the active
-plan name and current block name, fading between the two every few seconds.
+While a plan is active, the bar widget cycles every few seconds between the
+active plan name, the current block with its elapsed and remaining (or
+overtime in red) time, and the total focused time today. The hover tooltip
+shows the plan, current block and total today.
 
-In the panel, a **Plan** view appears when the shown day has a plan: it lists
-the session blocks with planned vs actual duration, a **Next** button for the
-active block, and clicking a block filters apps, titles and insights to that
-block's actual time range.
+In the panel, **Plan** in the chart selector is enabled when the anchor day
+has a plan session. Each bar is one block of the shown session: its height is
+actual time, colored by category, with a bright line marking the planned
+time (and a faint outline) so you can see finished early or overtime at a
+glance. Pending blocks appear only as planned outlines. The arrows move
+between recorded plan sessions in time, and **Next** appears beside the chart
+for the active session.
 
 ## CLI / agent queries
 

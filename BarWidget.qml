@@ -104,14 +104,15 @@ BarWidget {
         ? root.plan.sessions : []
     readonly property var planActive: root.plan && root.plan.active
         ? root.plan.active : null
-    readonly property var planSession: {
-        if (root.planSessions.length > 0)
-            return root.planSessions[root.planSessions.length - 1]
-        return root.planActive
-    }
-    readonly property bool planAvailable: root.currentSource === null
-        && !!root.planSession && root.planSession.blocks
-        && root.planSession.blocks.length > 0
+    readonly property var planSelected: root.plan && root.plan.selected
+        ? root.plan.selected : null
+    readonly property var planSelectedBlocks:
+        root.planSelected && root.planSelected.blocks
+            ? root.planSelected.blocks : []
+    readonly property bool planDayHasPlan: root.currentSource === null
+        && root.planSessions.length > 0
+    readonly property var planPrevId: root.plan ? root.plan.prev_id : null
+    readonly property var planNextId: root.plan ? root.plan.next_id : null
     readonly property var planBlock: {
         if (!root.planActive || !root.planActive.blocks)
             return null
@@ -122,25 +123,80 @@ BarWidget {
         }
         return null
     }
+    property double clockMs: Date.now()
+    readonly property real planBlockElapsed: {
+        if (!root.planBlock)
+            return 0
+        var start = Number(root.planBlock.started_ms || 0)
+        if (start <= 0)
+            return Number(root.planBlock.actual_seconds || 0)
+        return Math.max(0, (root.clockMs - start) / 1000)
+    }
+    readonly property real planBlockPlanned: root.planBlock
+        ? Number(root.planBlock.planned_seconds || 0) : 0
+    readonly property real planBlockRemaining: Math.max(0,
+        root.planBlockPlanned - root.planBlockElapsed)
+    readonly property real planBlockOvertime: Math.max(0,
+        root.planBlockElapsed - root.planBlockPlanned)
+    readonly property bool planBlockOverdue: root.planBlockOvertime > 0
     readonly property string planBarTitleText: root.planActive
         ? Format.safeText(root.planActive.name || "", 400) : ""
-    readonly property string planBarBlockText: root.planBlock
-        ? Format.safeText(root.planBlock.name || "", 400) : ""
-    property bool planBarShowBlock: false
-    readonly property string planBarText: root.planBarShowBlock
-            && root.planBarBlockText !== ""
-        ? root.planBarBlockText : root.planBarTitleText
+    readonly property string planBarPlanText: root.planBarTitleText !== ""
+        ? strings.t("widget.planName").arg(root.planBarTitleText) : ""
+    readonly property string planBarBlockText: {
+        if (!root.planBlock)
+            return ""
+        var name = Format.safeText(root.planBlock.name || "", 200)
+        var elapsed = root.fmtDuration(root.planBlockElapsed)
+        if (root.planBlockOverdue) {
+            return strings.t("widget.blockOvertime")
+                .arg(name).arg(elapsed)
+                .arg(root.fmtDuration(root.planBlockOvertime))
+        }
+        return strings.t("widget.blockStatus")
+            .arg(name).arg(elapsed)
+            .arg(root.fmtDuration(root.planBlockRemaining))
+    }
+    readonly property string planBarTotalText:
+        strings.t("widget.totalToday")
+            .arg(root.fmtDuration(root.todayTotal))
+    property int planBarIndex: 0
+    readonly property var planBarItems: {
+        if (!root.planActive)
+            return []
+        var out = []
+        if (root.planBarPlanText !== "")
+            out.push({ text: root.planBarPlanText, urgent: false })
+        if (root.planBarBlockText !== ""
+                && root.planBarBlockText !== root.planBarTitleText) {
+            out.push({
+                text: root.planBarBlockText,
+                urgent: root.planBlockOverdue
+            })
+        }
+        out.push({ text: root.planBarTotalText, urgent: false })
+        return out
+    }
+    readonly property var planBarCurrentItem:
+        root.planBarItems.length > 0
+            ? root.planBarItems[
+                root.planBarIndex % root.planBarItems.length]
+            : null
+    readonly property string planBarText: root.planBarCurrentItem
+        ? root.planBarCurrentItem.text : ""
+    readonly property bool planBarUrgent: root.planBarCurrentItem
+        ? root.planBarCurrentItem.urgent === true : false
     readonly property bool showPlanBar: root.planBarText !== ""
         && !root.iconOnly && !root.vertical
     readonly property bool planBarAlternates: root.showPlanBar
-        && root.planBarTitleText !== "" && root.planBarBlockText !== ""
-        && root.planBarBlockText !== root.planBarTitleText
+        && root.planBarItems.length > 1
     readonly property real planBarMaxWidth: Style.space(380)
     readonly property real planBarWidth: {
         if (!root.showPlanBar)
             return -1
         var textWidth = Math.max(planTitleMetrics.advanceWidth,
-            planBlockMetrics.advanceWidth)
+            planBlockMetrics.advanceWidth,
+            planTotalMetrics.advanceWidth)
         var natural = Style.spaceReal(8.5) * 2
             + planGlyphMetrics.advanceWidth + Style.space(6)
             + textWidth + 2
@@ -152,13 +208,10 @@ BarWidget {
             return
         if (planBarSwapAnim)
             planBarSwapAnim.stop()
-        root.planBarShowBlock = false
+        root.planBarIndex = 0
         if (planBarTextItem)
             planBarTextItem.opacity = 1
     }
-    // When a plan block is clicked, remember the selection to restore it.
-    property double planReturnStartMs: -1
-    property double planReturnEndMs: -1
     // Set by clicking a sunburst arc; filters the ranked list only.
     property string categoryFilter: ""
     // Set by clicking an app row; switches the right column to Top titles.
@@ -213,11 +266,6 @@ BarWidget {
             out.push({
                 value: "categories",
                 label: root.viewLabel("categories")
-            })
-        if (root.planAvailable)
-            out.push({
-                value: "plan",
-                label: root.viewLabel("plan")
             })
         return out
     }
@@ -282,9 +330,6 @@ BarWidget {
     readonly property string chartView: root.chart && root.chart.view
         ? String(root.chart.view)
         : (root.service ? root.service.view : "day")
-    readonly property real chartTotal: root.chart
-        ? Number(root.chart.total !== undefined ? root.chart.total
-            : root.chart.total_seconds) || 0 : 0
     readonly property real chartMax: {
         var max = 0
         for (var i = 0; i < root.chartBars.length; ++i) {
@@ -315,6 +360,42 @@ BarWidget {
         }
         return out
     }
+    readonly property string activeChartMode: root.service
+        ? String(root.service.view || "day")
+        : (root.chart && root.chart.view ? String(root.chart.view) : "day")
+    readonly property bool planChartMode: root.activeChartMode === "plan"
+        && !!root.planSelected
+    readonly property real planChartMax: {
+        var max = 0
+        for (var i = 0; i < root.planSelectedBlocks.length; ++i) {
+            var block = root.planSelectedBlocks[i] || {}
+            var planned = Number(block.planned_seconds) || 0
+            var actual = Number(block.actual_seconds) || 0
+            max = Math.max(max, planned, actual)
+        }
+        return max
+    }
+    readonly property var planStacks: {
+        var out = []
+        for (var i = 0; i < root.planSelectedBlocks.length; ++i) {
+            var block = root.planSelectedBlocks[i] || {}
+            out.push(Chart.stack({
+                seconds: Number(block.actual_seconds) || 0,
+                segments: block.categories || []
+            }, root.planChartMax, root.chartPlotHeight, Commons.Color.accent))
+        }
+        return out
+    }
+    readonly property var chartActiveBars: root.planChartMode
+        ? root.planSelectedBlocks : root.chartBars
+    readonly property var chartActiveStacks: root.planChartMode
+        ? root.planStacks : root.chartStacks
+    readonly property real chartActiveMax: root.planChartMode
+        ? root.planChartMax : root.chartMax
+    readonly property real chartActiveSpacing: root.planChartMode
+        ? Style.space(6) : root.chartSpacing
+    readonly property bool showPlanNext: root.planChartMode
+        && !!root.planSelected && root.planSelected.is_active === true
     readonly property var sunburstModel: Sunburst.build(
         root.categories, Commons.Color.accent)
     readonly property var sunburstParents: root.sunburstModel.parents
@@ -442,8 +523,6 @@ BarWidget {
         }
         if (value === "categories")
             return strings.t("panel.categories")
-        if (value === "plan")
-            return strings.t("panel.plan")
         return String(value || "")
     }
 
@@ -782,6 +861,11 @@ BarWidget {
     }
 
     function chartPeriodLabel() {
+        if (root.activeChartMode === "plan") {
+            return root.planSelected
+                ? Format.safeText(root.planSelected.name || "", 80)
+                : strings.t("panel.plan")
+        }
         var c = root.chart
         if (!c)
             return ""
@@ -793,6 +877,26 @@ BarWidget {
         if (root.chartView === "month")
             return Format.monthLabel(c.anchor, locale)
         return Format.dateLabel(c.anchor, locale, true)
+    }
+
+    function chartCanShift(delta) {
+        if (root.activeChartMode === "plan") {
+            var id = delta < 0 ? root.planPrevId : root.planNextId
+            return id !== null && id !== undefined
+        }
+        return true
+    }
+
+    function shiftChart(delta) {
+        if (!root.service)
+            return
+        if (root.activeChartMode === "plan") {
+            var id = delta < 0 ? root.planPrevId : root.planNextId
+            if (id !== null && id !== undefined)
+                root.service.planSelect(Number(id))
+            return
+        }
+        root.service.shiftPeriod(delta)
     }
 
     function showChartBarLabel(bar, index) {
@@ -823,17 +927,26 @@ BarWidget {
         return root.chartBarValue(bar) > 0 ? 0.52 : 0.22
     }
 
+    function isChartBarSelected(index) {
+        if (root.planChartMode) {
+            var block = root.planSelectedBlocks[index]
+            return block ? root.isPlanBlockSelected(block) : false
+        }
+        var bar = root.chartBars[index]
+        return bar ? root.isBarSelected(bar, index) : false
+    }
+
     function chartSegmentOpacity(seg, barIndex, segIndex) {
-        var bar = root.chartBars[barIndex]
+        var bar = root.chartActiveBars[barIndex]
         if (!bar || !seg)
             return 0
-        if (bar.is_future === true)
+        if (!root.planChartMode && bar.is_future === true)
             return 0.16
         var hovered = chartArea.hoveredIndex === barIndex
             ? chartArea.hoveredSegment : -1
         if (hovered >= 0)
             return segIndex === hovered ? 1 : 0.42
-        var selected = root.isBarSelected(bar, barIndex)
+        var selected = root.isChartBarSelected(barIndex)
         var active = root.activeCategory
         if (active.length > 0) {
             if (!Chart.matchesFilter(seg.id, active))
@@ -868,44 +981,77 @@ BarWidget {
         return root.service.selectionStartMs === range.start
     }
 
-    function togglePlanBlock(block) {
-        if (!root.service)
+    function planPlannedHeight(index) {
+        var block = root.planSelectedBlocks[index]
+        if (!block || root.planChartMax <= 0)
+            return 0
+        return Math.min(root.chartPlotHeight,
+            root.chartPlotHeight * (Number(block.planned_seconds) || 0)
+                / root.planChartMax)
+    }
+
+    function planBlockTooltipText(block) {
+        if (!block)
+            return ""
+        var planned = root.fmtDuration(Number(block.planned_seconds) || 0)
+        var actual = root.fmtDuration(Number(block.actual_seconds) || 0)
+        return Format.safeText(block.name || "", 80) + "\n"
+            + strings.t("plan.plannedActual").arg(planned).arg(actual)
+    }
+
+    function planSegmentTooltipText(block, index, segmentIndex) {
+        var stack = root.planStacks[index]
+        var seg = stack && stack.segments
+            ? stack.segments[segmentIndex] : null
+        if (!block || !seg)
+            return root.planBlockTooltipText(block)
+        var focused = Number(block.focused_seconds) || 0
+        if (focused <= 0)
+            focused = Number(block.actual_seconds) || 0
+        var pct = focused > 0
+            ? Math.round(seg.seconds / focused * 100) : 0
+        var lines = [Format.safeText(block.name || "", 80)]
+        lines.push(strings.t("plan.plannedActual")
+            .arg(root.fmtDuration(Number(block.planned_seconds) || 0))
+            .arg(root.fmtDuration(Number(block.actual_seconds) || 0)))
+        lines.push(Format.safeText(seg.label || seg.id, 40))
+        lines.push(root.formatValue(seg.seconds) + " · "
+            + root.fmtNum(pct) + "%")
+        return lines.join("\n")
+    }
+
+    function togglePlanChartSelection(index, segmentIndex) {
+        if (!root.service || index < 0
+                || index >= root.planSelectedBlocks.length)
             return
+        var block = root.planSelectedBlocks[index]
         var range = root.planBlockRange(block)
         if (!range)
             return
-        if (root.isPlanBlockSelected(block)) {
-            var backStart = root.planReturnStartMs
-            var backEnd = root.planReturnEndMs
-            root.planReturnStartMs = -1
-            root.planReturnEndMs = -1
-            if (backStart >= 0 && backEnd > backStart
-                    && backStart !== range.start)
-                root.service.selectRange(backStart, backEnd)
-            else
-                root.service.clearSelection()
+        var rangeMatches = root.service.selectionStartMs === range.start
+            && (block.ended_ms
+                ? root.service.selectionEndMs === range.end
+                : root.service.selectionStartMs === range.start)
+        var stack = root.planStacks[index]
+        var seg = segmentIndex >= 0 && stack && stack.segments
+            ? stack.segments[segmentIndex] : null
+        if (!seg) {
+            if (rangeMatches && String(root.categoryFilter || "") === "") {
+                root.clearChartSelection()
+                return
+            }
+            root.categoryFilter = ""
+            root.service.selectRange(range.start, range.end)
             return
         }
-        if (root.service.selectionStartMs >= 0) {
-            root.planReturnStartMs = root.service.selectionStartMs
-            root.planReturnEndMs = root.service.selectionEndMs
+        var cat = String(seg.id || "")
+        if (rangeMatches && String(root.categoryFilter || "") === cat) {
+            root.clearChartSelection()
+            return
         }
-        root.categoryFilter = ""
-        root.appFilter = ""
-        root.appFilterColor = ""
+        root.categoryFilter = cat
         root.service.selectRange(range.start, range.end)
     }
-
-    function planBlockTimeText(block) {
-        if (!block)
-            return ""
-        var planned = Number(block.planned_seconds || 0)
-        if (String(block.status || "") === "pending")
-            return root.fmtDuration(planned)
-        return root.fmtDuration(Number(block.actual_seconds || 0))
-            + "/" + root.fmtDuration(planned)
-    }
-
     function insightContext() {
         return root.selection
             ? strings.t("insights.selected") : strings.t("insights.today")
@@ -1360,11 +1506,16 @@ BarWidget {
                 && !root.report)
             return strings.t("tooltip.error")
         if (root.planActive) {
-            var planName = Format.safeText(root.planActive.name || "", 120)
-            var blockName = root.planBlock
-                ? Format.safeText(root.planBlock.name || "", 200) : ""
-            return blockName
-                ? planName + "\n" + blockName : planName
+            var lines = [Format.safeText(
+                root.planActive.name || "", 120)]
+            if (root.planBlock) {
+                var blockName = Format.safeText(
+                    root.planBlock.name || "", 200)
+                if (blockName)
+                    lines.push(blockName)
+            }
+            lines.push(root.planBarTotalText)
+            return lines.join("\n")
         }
         return strings.t("tooltip.today")
             .arg(root.fmtDuration(root.todayTotal))
@@ -1433,8 +1584,10 @@ BarWidget {
         id: seg
         property string label
         property bool selected: false
+        property bool enabled: true
         signal activated()
 
+        opacity: seg.enabled ? 1 : 0.4
         implicitWidth: segText.implicitWidth + Style.space(14)
         implicitHeight: segText.implicitHeight + Style.space(8)
         radius: Style.space(4)
@@ -1456,20 +1609,25 @@ BarWidget {
         }
         MouseArea {
             anchors.fill: parent
-            cursorShape: Qt.PointingHandCursor
-            onClicked: seg.activated()
+            enabled: seg.enabled
+            cursorShape: seg.enabled
+                ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onClicked: if (seg.enabled) seg.activated()
         }
     }
 
     component NavButton: Rectangle {
         id: nav
         property string glyph: "‹"
+        property bool enabled: true
         signal activated()
 
+        opacity: nav.enabled ? 1 : 0.35
         implicitWidth: Style.space(22)
         implicitHeight: Style.space(22)
         radius: Style.space(4)
-        color: navArea.containsMouse || navArea.pressed
+        color: nav.enabled
+                && (navArea.containsMouse || navArea.pressed)
             ? root.trackColor : "transparent"
 
         Text {
@@ -1485,21 +1643,25 @@ BarWidget {
             id: repeatDelay
             interval: 320
             repeat: false
-            onTriggered: repeatTimer.start()
+            onTriggered: if (nav.enabled) repeatTimer.start()
         }
         Timer {
             id: repeatTimer
             interval: 110
             repeat: true
-            onTriggered: nav.activated()
+            onTriggered: if (nav.enabled) nav.activated()
         }
 
         MouseArea {
             id: navArea
             anchors.fill: parent
+            enabled: nav.enabled
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: nav.enabled
+                ? Qt.PointingHandCursor : Qt.ArrowCursor
             onPressed: {
+                if (!nav.enabled)
+                    return
                 nav.activated()
                 repeatTimer.stop()
                 repeatDelay.restart()
@@ -1527,7 +1689,7 @@ BarWidget {
         font.family: root.bar && root.bar.fontFamily
             ? root.bar.fontFamily : Style.font.family
         font.pixelSize: Style.font.body
-        text: root.showPlanBar ? root.planBarTitleText : ""
+        text: root.showPlanBar ? root.planBarPlanText : ""
     }
     TextMetrics {
         id: planBlockMetrics
@@ -1535,6 +1697,21 @@ BarWidget {
             ? root.bar.fontFamily : Style.font.family
         font.pixelSize: Style.font.body
         text: root.showPlanBar ? root.planBarBlockText : ""
+    }
+    TextMetrics {
+        id: planTotalMetrics
+        font.family: root.bar && root.bar.fontFamily
+            ? root.bar.fontFamily : Style.font.family
+        font.pixelSize: Style.font.body
+        text: root.showPlanBar ? root.planBarTotalText : ""
+    }
+
+    Timer {
+        id: planBarClockTimer
+        interval: 1000
+        repeat: true
+        running: !!root.planActive
+        onTriggered: root.clockMs = Date.now()
     }
 
     Timer {
@@ -1555,7 +1732,8 @@ BarWidget {
             easing.type: Easing.InOutQuad
         }
         ScriptAction {
-            script: root.planBarShowBlock = !root.planBarShowBlock
+            script: root.planBarIndex = (root.planBarIndex + 1)
+                % Math.max(1, root.planBarItems.length)
         }
         NumberAnimation {
             target: planBarTextItem
@@ -1616,7 +1794,8 @@ BarWidget {
                     anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     text: root.planBarText
-                    color: button.foreground
+                    color: root.planBarUrgent
+                        ? Commons.Color.urgent : button.foreground
                     font.family: button.fontFamily
                     font.pixelSize: button.fontSize
                     renderType: Text.NativeRendering
@@ -1757,7 +1936,8 @@ BarWidget {
 
             // ---- Filters + bars ----------------------------------------
             Column {
-                visible: root.dataVisible && root.chartBars.length > 0
+                visible: root.dataVisible
+                    && (root.chartBars.length > 0 || root.planChartMode)
                 width: parent.width
                 spacing: Style.space(6)
 
@@ -1768,18 +1948,25 @@ BarWidget {
                     Row {
                         spacing: 2
                         SegmentButton {
+                            label: strings.t("panel.plan")
+                            selected: root.activeChartMode === "plan"
+                            enabled: root.planDayHasPlan
+                            onActivated: if (root.service && root.planDayHasPlan)
+                                root.service.setView("plan")
+                        }
+                        SegmentButton {
                             label: strings.t("panel.day")
-                            selected: root.chartView === "day"
+                            selected: root.activeChartMode === "day"
                             onActivated: if (root.service) root.service.setView("day")
                         }
                         SegmentButton {
                             label: strings.t("panel.week")
-                            selected: root.chartView === "week"
+                            selected: root.activeChartMode === "week"
                             onActivated: if (root.service) root.service.setView("week")
                         }
                         SegmentButton {
                             label: strings.t("panel.month")
-                            selected: root.chartView === "month"
+                            selected: root.activeChartMode === "month"
                             onActivated: if (root.service) root.service.setView("month")
                         }
                     }
@@ -1788,7 +1975,8 @@ BarWidget {
                         spacing: Style.space(2)
                         NavButton {
                             glyph: "‹"
-                            onActivated: if (root.service) root.service.shiftPeriod(-1)
+                            enabled: root.chartCanShift(-1)
+                            onActivated: root.shiftChart(-1)
                         }
                         Text {
                             textFormat: Text.PlainText
@@ -1799,11 +1987,14 @@ BarWidget {
                             font.bold: true
                             horizontalAlignment: Text.AlignHCenter
                             elide: Text.ElideRight
-                            Layout.preferredWidth: Style.space(124)
+                            Layout.preferredWidth: root.activeChartMode
+                                    === "plan"
+                                ? Style.space(160) : Style.space(124)
                         }
                         NavButton {
                             glyph: "›"
-                            onActivated: if (root.service) root.service.shiftPeriod(1)
+                            enabled: root.chartCanShift(1)
+                            onActivated: root.shiftChart(1)
                         }
                     }
                 }
@@ -1837,241 +2028,321 @@ BarWidget {
                 }
 
                 Item {
-                    id: chartArea
+                    id: chartWrapper
                     width: parent.width
-                    height: chartRow.height
+                    height: chartArea.height
 
-                    readonly property real barWidth: root.chartBars.length > 0
-                        ? Math.max(1,
-                            (width - (root.chartBars.length - 1)
-                                * root.chartSpacing)
-                                / root.chartBars.length)
-                        : 0
-                    readonly property real slot: root.chartBars.length > 0
-                        ? (width + root.chartSpacing) / root.chartBars.length
-                        : 1
-                    readonly property int hoveredIndex: chartMouse.containsMouse
-                        && width > 0 && root.chartBars.length > 0
-                        ? Math.max(0, Math.min(root.chartBars.length - 1,
-                            Math.floor(chartMouse.mouseX / slot)))
-                        : -1
-                    readonly property var hoveredBar: hoveredIndex >= 0
-                        ? root.chartBars[hoveredIndex] : null
-                    readonly property int hoveredSegment: {
-                        if (hoveredIndex < 0 || !chartMouse.containsMouse)
+                    Item {
+                        id: chartArea
+                        width: root.showPlanNext
+                            ? chartWrapper.width - planChartNext.width
+                                - Style.space(8)
+                            : chartWrapper.width
+                        height: chartRow.height
+
+                        readonly property int barCount:
+                            root.chartActiveBars
+                                ? root.chartActiveBars.length : 0
+                        readonly property real barWidth: barCount > 0
+                            ? Math.max(1,
+                                (width - (barCount - 1)
+                                    * root.chartActiveSpacing)
+                                    / barCount)
+                            : 0
+                        readonly property real slot: barCount > 0
+                            ? (width + root.chartActiveSpacing) / barCount
+                            : 1
+                        readonly property int hoveredIndex:
+                            chartMouse.containsMouse
+                                && width > 0 && barCount > 0
+                            ? Math.max(0, Math.min(barCount - 1,
+                                Math.floor(chartMouse.mouseX / slot)))
+                            : -1
+                        readonly property var hoveredBar: hoveredIndex >= 0
+                            ? root.chartActiveBars[hoveredIndex] : null
+                        readonly property int hoveredSegment: {
+                            if (hoveredIndex < 0 || !chartMouse.containsMouse)
+                                return -1
+                            var stack = root.chartActiveStacks[hoveredIndex]
+                            if (!stack || !stack.segments)
+                                return -1
+                            var barX = hoveredIndex * (barWidth
+                                + root.chartActiveSpacing)
+                            return Chart.hit(stack.segments,
+                                chartMouse.mouseX - barX, chartMouse.mouseY,
+                                barWidth)
+                        }
+                        readonly property var hoveredSegmentData:
+                            hoveredIndex >= 0 && hoveredSegment >= 0
+                                ? (root.chartActiveStacks[hoveredIndex]
+                                    && root.chartActiveStacks[hoveredIndex]
+                                        .segments
+                                    ? root.chartActiveStacks[hoveredIndex]
+                                        .segments[hoveredSegment] : null)
+                                : null
+                        readonly property int selectedIndex: {
+                            if (!root.service
+                                    || root.service.selectionStartMs < 0)
+                                return -1
+                            for (var i = 0; i < barCount; ++i)
+                                if (root.isChartBarSelected(i))
+                                    return i
                             return -1
-                        var stack = root.chartStacks[hoveredIndex]
-                        if (!stack || !stack.segments)
-                            return -1
-                        var barX = hoveredIndex * (barWidth
-                            + root.chartSpacing)
-                        return Chart.hit(stack.segments,
-                            chartMouse.mouseX - barX, chartMouse.mouseY,
-                            barWidth)
-                    }
-                    readonly property var hoveredSegmentData:
-                        hoveredIndex >= 0 && hoveredSegment >= 0
-                            ? (root.chartStacks[hoveredIndex]
-                                && root.chartStacks[hoveredIndex].segments
-                                ? root.chartStacks[hoveredIndex]
-                                    .segments[hoveredSegment] : null)
-                            : null
-                    readonly property int selectedIndex: {
-                        if (!root.service || root.service.selectionStartMs < 0)
-                            return -1
-                        for (var i = 0; i < root.chartBars.length; ++i)
-                            if (root.isBarSelected(root.chartBars[i], i))
-                                return i
-                        return -1
-                    }
+                        }
 
-                    Rectangle {
-                        visible: chartArea.selectedIndex >= 0
-                        x: chartArea.selectedIndex * (chartArea.barWidth
-                            + root.chartSpacing) - 1
-                        y: -Style.space(2)
-                        width: chartArea.barWidth + 2
-                        height: chartArea.height + Style.space(4)
-                        radius: Style.space(3)
-                        color: Util.alpha(Commons.Color.accent, 0.16)
-                        border.width: 1
-                        border.color: Util.alpha(Commons.Color.accent, 0.65)
-                    }
+                        Rectangle {
+                            visible: chartArea.selectedIndex >= 0
+                            x: chartArea.selectedIndex * (chartArea.barWidth
+                                + root.chartActiveSpacing) - 1
+                            y: -Style.space(2)
+                            width: chartArea.barWidth + 2
+                            height: chartArea.height + Style.space(4)
+                            radius: Style.space(3)
+                            color: Util.alpha(Commons.Color.accent, 0.16)
+                            border.width: 1
+                            border.color: Util.alpha(Commons.Color.accent, 0.65)
+                        }
 
-                    Rectangle {
-                        visible: chartArea.hoveredIndex >= 0
-                            && chartArea.hoveredSegment < 0
-                        x: chartArea.hoveredIndex * (chartArea.barWidth
-                            + root.chartSpacing) - 1
-                        y: -Style.space(2)
-                        width: chartArea.barWidth + 2
-                        height: chartArea.height + Style.space(4)
-                        radius: Style.space(2)
-                        color: Util.alpha(Commons.Color.popups.text, 0.10)
-                    }
+                        Rectangle {
+                            visible: chartArea.hoveredIndex >= 0
+                                && chartArea.hoveredSegment < 0
+                            x: chartArea.hoveredIndex * (chartArea.barWidth
+                                + root.chartActiveSpacing) - 1
+                            y: -Style.space(2)
+                            width: chartArea.barWidth + 2
+                            height: chartArea.height + Style.space(4)
+                            radius: Style.space(2)
+                            color: Util.alpha(Commons.Color.popups.text, 0.10)
+                        }
 
-                    Row {
-                        id: chartRow
-                        width: parent.width
-                        spacing: root.chartSpacing
+                        Row {
+                            id: chartRow
+                            width: parent.width
+                            spacing: root.chartActiveSpacing
 
-                        Repeater {
-                            model: root.chartBars
-                            Column {
-                                id: chartBarColumn
-                                property int barIndex: index
-                                width: chartArea.barWidth
-                                spacing: Style.space(3)
+                            Repeater {
+                                model: root.chartActiveBars
+                                Column {
+                                    id: chartBarColumn
+                                    property int barIndex: index
+                                    width: chartArea.barWidth
+                                    spacing: Style.space(3)
 
-                                Item {
-                                    id: chartBarPlot
-                                    width: parent.width
-                                    height: root.chartPlotHeight
-                                    readonly property int barIndex:
-                                        parent.barIndex
-                                    readonly property var stack:
-                                        root.chartStacks[barIndex]
-                                            || { segments: [], height: 0 }
-
-                                    Rectangle {
-                                        visible: chartBarPlot.stack.height <= 0
-                                        anchors.bottom: parent.bottom
+                                    Item {
+                                        id: chartBarPlot
                                         width: parent.width
-                                        height: Style.space(2)
-                                        radius: Math.min(Style.space(2),
-                                            width / 2)
-                                        color: Commons.Color.accent
-                                        opacity: root.isBarSelected(
-                                                modelData,
-                                                chartBarPlot.barIndex)
-                                            ? 1.0
-                                            : root.chartBarOpacity(modelData)
-                                    }
+                                        height: root.chartPlotHeight
+                                        readonly property int barIndex:
+                                            parent.barIndex
+                                        readonly property var stack:
+                                            root.chartActiveStacks[barIndex]
+                                                || { segments: [],
+                                                    height: 0 }
 
-                                    Repeater {
-                                        model: chartBarPlot.stack.segments
                                         Rectangle {
-                                            x: 0
-                                            y: modelData.y
-                                            width: chartBarPlot.width
-                                            height: modelData.height
+                                            visible: !root.planChartMode
+                                                && chartBarPlot.stack.height <= 0
+                                            anchors.bottom: parent.bottom
+                                            width: parent.width
+                                            height: Style.space(2)
+                                            radius: Math.min(Style.space(2),
+                                                width / 2)
+                                            color: Commons.Color.accent
+                                            opacity: root.isChartBarSelected(
+                                                    chartBarPlot.barIndex)
+                                                ? 1.0
+                                                : root.chartBarOpacity(
+                                                    modelData)
+                                        }
+
+                                        Repeater {
+                                            model: chartBarPlot.stack.segments
+                                            Rectangle {
+                                                x: 0
+                                                y: modelData.y
+                                                width: chartBarPlot.width
+                                                height: modelData.height
+                                                radius: 0
+                                                color: modelData.color
+                                                opacity:
+                                                    root.chartSegmentOpacity(
+                                                        modelData,
+                                                        chartBarPlot.barIndex,
+                                                        index)
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            visible: root.planChartMode
+                                            anchors.bottom: parent.bottom
+                                            width: parent.width
+                                            height: root.planPlannedHeight(
+                                                chartBarPlot.barIndex)
                                             radius: 0
-                                            color: modelData.color
-                                            opacity: root.chartSegmentOpacity(
-                                                modelData,
-                                                chartBarPlot.barIndex, index)
+                                            color: chartBarPlot.stack.height
+                                                    <= 0
+                                                ? Util.alpha(root.textColor,
+                                                    0.05) : "transparent"
+                                            border.width: 1
+                                            border.color: Util.alpha(
+                                                root.textColor, 0.18)
+                                        }
+
+                                        Rectangle {
+                                            visible: root.planChartMode
+                                            z: 2
+                                            x: -Style.space(1)
+                                            width: parent.width
+                                                + Style.space(2)
+                                            height: Math.max(1,
+                                                Style.space(1))
+                                            y: root.chartPlotHeight
+                                                - root.planPlannedHeight(
+                                                    chartBarPlot.barIndex)
+                                                - height / 2
+                                            radius: 0
+                                            color: root.textColor
+                                            opacity: 0.9
                                         }
                                     }
-                                }
-                                Text {
-                                    visible: root.showChartBarLabel(
-                                        modelData, chartBarColumn.barIndex)
-                                    width: parent.width
-                                    horizontalAlignment: Text.AlignHCenter
-                                    textFormat: Text.PlainText
-                                    text: root.chartBarLabel(modelData,
-                                        chartBarColumn.barIndex)
-                                    color: root.isBarSelected(modelData,
+                                    Text {
+                                        visible: root.planChartMode
+                                            || root.showChartBarLabel(
+                                                modelData,
+                                                chartBarColumn.barIndex)
+                                        width: parent.width
+                                        horizontalAlignment: Text.AlignHCenter
+                                        textFormat: Text.PlainText
+                                        text: root.planChartMode
+                                            ? Format.safeText(modelData
+                                                ? (modelData.name || "")
+                                                : "", 24)
+                                            : root.chartBarLabel(modelData,
+                                                chartBarColumn.barIndex)
+                                        elide: root.planChartMode
+                                            ? Text.ElideRight : Text.ElideNone
+                                        color: root.isChartBarSelected(
+                                                chartBarColumn.barIndex)
+                                            ? root.textColor : root.dimText
+                                        font.family: Style.font.family
+                                        font.pixelSize: root.planChartMode
+                                            ? Style.font.caption
+                                            : (root.chartView === "month"
+                                                ? Math.max(8,
+                                                    Style.font.caption - 1)
+                                                : Style.font.caption)
+                                        font.bold: root.isChartBarSelected(
                                             chartBarColumn.barIndex)
-                                        ? root.textColor : root.dimText
-                                    font.family: Style.font.family
-                                    font.pixelSize: root.chartView === "month"
-                                        ? Math.max(8, Style.font.caption - 1)
-                                        : Style.font.caption
-                                    font.bold: root.isBarSelected(modelData,
-                                        chartBarColumn.barIndex)
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    Rectangle {
-                        visible: chartArea.hoveredSegmentData !== null
-                        x: chartArea.hoveredIndex * (chartArea.barWidth
-                            + root.chartSpacing)
-                        y: chartArea.hoveredSegmentData
-                            ? chartArea.hoveredSegmentData.y : 0
-                        width: chartArea.barWidth
-                        height: chartArea.hoveredSegmentData
-                            ? chartArea.hoveredSegmentData.height : 0
-                        color: Util.alpha(root.textColor, 0.16)
-                        border.width: 1
-                        border.color: Util.alpha(root.textColor, 0.40)
-                    }
-
-                    Canvas {
-                        id: nowLine
-                        visible: root.chartCurrentIndex >= 0
-                        x: root.chartCurrentIndex * (chartArea.barWidth
-                            + root.chartSpacing)
-                            + chartArea.barWidth / 2 - width / 2
-                        y: -Style.space(2)
-                        width: 1
-                        height: root.chartPlotHeight + Style.space(4)
-                        opacity: 0.42
-                        onPaint: {
-                            var ctx = getContext("2d")
-                            ctx.clearRect(0, 0, width, height)
-                            ctx.strokeStyle = root.textColor
-                            ctx.lineWidth = 1
-                            ctx.setLineDash([3, 3])
-                            ctx.beginPath()
-                            ctx.moveTo(0.5, 0)
-                            ctx.lineTo(0.5, height)
-                            ctx.stroke()
+                        Rectangle {
+                            visible: chartArea.hoveredSegmentData !== null
+                            x: chartArea.hoveredIndex * (chartArea.barWidth
+                                + root.chartActiveSpacing)
+                            y: chartArea.hoveredSegmentData
+                                ? chartArea.hoveredSegmentData.y : 0
+                            width: chartArea.barWidth
+                            height: chartArea.hoveredSegmentData
+                                ? chartArea.hoveredSegmentData.height : 0
+                            color: Util.alpha(root.textColor, 0.16)
+                            border.width: 1
+                            border.color: Util.alpha(root.textColor, 0.40)
                         }
-                        Connections {
-                            target: root
-                            function onTextColorChanged() { nowLine.requestPaint() }
+
+                        Canvas {
+                            id: nowLine
+                            visible: !root.planChartMode
+                                && root.chartCurrentIndex >= 0
+                            x: root.chartCurrentIndex * (chartArea.barWidth
+                                + root.chartActiveSpacing)
+                                + chartArea.barWidth / 2 - width / 2
+                            y: -Style.space(2)
+                            width: 1
+                            height: root.chartPlotHeight + Style.space(4)
+                            opacity: 0.42
+                            onPaint: {
+                                var ctx = getContext("2d")
+                                ctx.clearRect(0, 0, width, height)
+                                ctx.strokeStyle = root.textColor
+                                ctx.lineWidth = 1
+                                ctx.setLineDash([3, 3])
+                                ctx.beginPath()
+                                ctx.moveTo(0.5, 0)
+                                ctx.lineTo(0.5, height)
+                                ctx.stroke()
+                            }
+                            Connections {
+                                target: root
+                                function onTextColorChanged() {
+                                    nowLine.requestPaint()
+                                }
+                            }
+                            onHeightChanged: requestPaint()
                         }
-                        onHeightChanged: requestPaint()
+
+                        MouseArea {
+                            id: chartMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: root.service
+                                ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: {
+                                if (root.planChartMode)
+                                    root.togglePlanChartSelection(
+                                        chartArea.hoveredIndex,
+                                        chartArea.hoveredSegment)
+                                else
+                                    root.toggleChartSelection(
+                                        chartArea.hoveredIndex,
+                                        chartArea.hoveredSegment)
+                            }
+                        }
+
+                        PanelToolTip {
+                            visible: chartArea.hoveredBar !== null
+                            delay: 0
+                            fontFamily: Style.font.family
+                            x: Math.max(0, Math.min(chartArea.width - width,
+                                (chartArea.hoveredIndex + 0.5) * chartArea.slot
+                                    - width / 2))
+                            y: -height - Style.space(6)
+                            text: chartArea.hoveredBar
+                                ? (root.planChartMode
+                                    ? (chartArea.hoveredSegment >= 0
+                                        ? root.planSegmentTooltipText(
+                                            chartArea.hoveredBar,
+                                            chartArea.hoveredIndex,
+                                            chartArea.hoveredSegment)
+                                        : root.planBlockTooltipText(
+                                            chartArea.hoveredBar))
+                                    : (chartArea.hoveredSegment >= 0
+                                        ? root.chartSegmentTooltipText(
+                                            chartArea.hoveredBar,
+                                            chartArea.hoveredIndex,
+                                            chartArea.hoveredSegment)
+                                        : root.chartTooltipText(
+                                            chartArea.hoveredBar,
+                                            chartArea.hoveredIndex)))
+                                : ""
+                        }
                     }
 
-                    MouseArea {
-                        id: chartMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: root.service
-                            ? Qt.PointingHandCursor : Qt.ArrowCursor
-                        onClicked: root.toggleChartSelection(
-                            chartArea.hoveredIndex,
-                            chartArea.hoveredSegment)
-                    }
-
-                    PanelToolTip {
-                        visible: chartArea.hoveredBar !== null
-                        delay: 0
-                        fontFamily: Style.font.family
-                        x: Math.max(0, Math.min(chartArea.width - width,
-                            (chartArea.hoveredIndex + 0.5) * chartArea.slot
-                                - width / 2))
-                        y: -height - Style.space(6)
-                        text: chartArea.hoveredBar
-                            ? (chartArea.hoveredSegment >= 0
-                                ? root.chartSegmentTooltipText(
-                                    chartArea.hoveredBar,
-                                    chartArea.hoveredIndex,
-                                    chartArea.hoveredSegment)
-                                : root.chartTooltipText(
-                                    chartArea.hoveredBar,
-                                    chartArea.hoveredIndex))
-                            : ""
+                    SegmentButton {
+                        id: planChartNext
+                        visible: root.showPlanNext
+                        anchors.right: parent.right
+                        y: Math.max(0, (root.chartPlotHeight - height) / 2)
+                        label: root.service && root.service.planBusy
+                            ? "…" : strings.t("panel.planNext")
+                        selected: true
+                        onActivated: if (root.service)
+                            root.service.planNext()
                     }
                 }
 
-                Text {
-                    width: parent.width
-                    textFormat: Text.PlainText
-                    text: root.currentSource
-                        ? strings.t("sources.periodTotal")
-                            .arg(root.sourceLabel(root.currentSource))
-                            .arg(root.formatValue(root.chartTotal))
-                        : strings.t("panel.periodTotal").arg(
-                            root.fmtDuration(root.chartTotal))
-                    color: root.dimText
-                    font.family: Style.font.family
-                    font.pixelSize: Style.font.caption
-                }
             }
 
             // ---- Categories ring + Top apps ---------------------------
@@ -2092,9 +2363,7 @@ BarWidget {
 
                 Item {
                     id: vizRow
-                    visible: (root.statsTotal > 0
-                            || (root.viewMode === "plan"
-                                && root.planAvailable))
+                    visible: (root.statsTotal > 0 || root.planChartMode)
                         && (root.activeViews.length > 0
                             || root.topOptions.length > 0)
                     width: parent.width
@@ -2112,21 +2381,6 @@ BarWidget {
                             font.family: Style.font.family
                             font.pixelSize: Style.font.caption
                             text: Format.safeText(root.appFilter, 18)
-                        }
-
-                        SegmentButton {
-                            id: planHeaderNext
-                            visible: root.viewMode === "plan"
-                                && !!root.planSession
-                                && root.planSession.is_active
-                            x: vizRow.columnWidth - Style.space(6)
-                                - implicitWidth
-                            anchors.verticalCenter: parent.verticalCenter
-                            label: root.service && root.service.planBusy
-                                ? "…" : strings.t("panel.planNext")
-                            selected: true
-                            onActivated: if (root.service)
-                                root.service.planNext()
                         }
 
                         Dropdown {
@@ -2719,179 +2973,6 @@ BarWidget {
                         }
                     }
 
-                    Item {
-                        id: planView
-                        visible: root.viewMode === "plan"
-                            && root.planAvailable
-                        x: 0
-                        y: titlesRow.height + Style.space(6)
-                        width: vizRow.columnWidth
-                        height: root.ringSize
-                        readonly property var session: root.planSession
-
-                        Item {
-                            id: planHeader
-                            width: parent.width
-                            height: Style.space(22)
-
-                            Text {
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.rightMargin: Style.space(6)
-                                anchors.verticalCenter: parent.verticalCenter
-                                horizontalAlignment: Text.AlignHCenter
-                                textFormat: Text.PlainText
-                                text: Format.safeText(planView.session
-                                    ? planView.session.name : "", 200)
-                                color: root.textColor
-                                font.family: Style.font.family
-                                font.pixelSize: Style.font.caption
-                                font.bold: true
-                                elide: Text.ElideRight
-                            }
-                        }
-
-                        ListView {
-                            id: planList
-                            anchors.top: planHeader.bottom
-                            anchors.topMargin: Style.space(4)
-                            width: parent.width
-                            height: parent.height - planHeader.height
-                                - Style.space(4)
-                            clip: true
-                            spacing: Style.space(3)
-                            model: planView.session
-                                ? planView.session.blocks : []
-                            boundsBehavior: Flickable.StopAtBounds
-
-                            ScrollBar.vertical: ScrollBar {
-                                policy: ScrollBar.AsNeeded
-                                width: Style.space(4)
-                                contentItem: Rectangle {
-                                    implicitWidth: Style.space(3)
-                                    radius: width / 2
-                                    color: Util.alpha(
-                                        Commons.Color.popups.text, 0.35)
-                                }
-                                background: Item {}
-                            }
-
-                            delegate: Item {
-                                id: planRow
-                                width: planList.width - Style.space(6)
-                                height: Style.space(30)
-                                readonly property var block: modelData
-                                readonly property var range:
-                                    root.planBlockRange(modelData)
-                                readonly property bool clickable:
-                                    range !== null
-                                readonly property bool selected:
-                                    root.isPlanBlockSelected(modelData)
-                                readonly property bool current:
-                                    String(modelData.status || "") === "active"
-                                readonly property bool overdue:
-                                    Number(modelData.actual_seconds || 0)
-                                        > Number(modelData.planned_seconds || 0)
-                                    && String(modelData.status || "")
-                                        !== "pending"
-                                readonly property real ratio: {
-                                    var planned = Number(
-                                        modelData.planned_seconds || 0)
-                                    return planned > 0 ? Math.min(1.5,
-                                        Number(modelData.actual_seconds || 0)
-                                            / planned) : 0
-                                }
-
-                                Rectangle {
-                                    anchors.fill: parent
-                                    radius: Style.space(4)
-                                    color: planRow.selected
-                                        ? Util.alpha(Commons.Color.accent, 0.16)
-                                        : (planMouse.containsMouse
-                                                && planRow.clickable
-                                            ? Util.alpha(Commons.Color.accent,
-                                                0.12)
-                                            : root.trackColor)
-                                }
-                                Rectangle {
-                                    anchors.left: parent.left
-                                    anchors.top: parent.top
-                                    anchors.bottom: parent.bottom
-                                    width: Math.min(parent.width,
-                                        parent.width
-                                            * Math.min(1, planRow.ratio))
-                                    radius: Style.space(4)
-                                    color: Util.alpha(
-                                        planRow.current
-                                            ? Commons.Color.accent
-                                            : Commons.Color.popups.text,
-                                        0.10)
-                                }
-                                Rectangle {
-                                    anchors.fill: parent
-                                    radius: Style.space(4)
-                                    color: "transparent"
-                                    border.width: planRow.selected
-                                            || (planMouse.containsMouse
-                                                && planRow.clickable)
-                                        ? 1 : 0
-                                    border.color: Util.alpha(
-                                        Commons.Color.accent,
-                                        planRow.selected ? 0.65 : 0.45)
-                                }
-                                RowLayout {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: Style.space(6)
-                                    anchors.rightMargin: Style.space(6)
-                                    spacing: Style.space(5)
-
-                                    Rectangle {
-                                        width: Style.space(7)
-                                        height: width
-                                        radius: width / 2
-                                        color: planRow.current
-                                            ? Commons.Color.accent
-                                            : (String(modelData.status || "")
-                                                    === "pending"
-                                                ? root.dimText : root.textColor)
-                                    }
-                                    Text {
-                                        Layout.fillWidth: true
-                                        textFormat: Text.PlainText
-                                        text: Format.safeText(
-                                            modelData.name || "", 200)
-                                        color: String(modelData.status || "")
-                                                === "pending"
-                                            ? root.dimText : root.textColor
-                                        font.family: Style.font.family
-                                        font.pixelSize: Style.font.bodySmall
-                                        font.bold: planRow.current
-                                        elide: Text.ElideRight
-                                    }
-                                    Text {
-                                        textFormat: Text.PlainText
-                                        text: root.planBlockTimeText(modelData)
-                                        color: planRow.overdue
-                                            ? Commons.Color.urgent
-                                            : root.dimText
-                                        font.family: Style.font.family
-                                        font.pixelSize: Style.font.caption
-                                    }
-                                }
-                                MouseArea {
-                                    id: planMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    acceptedButtons: Qt.LeftButton
-                                    cursorShape: planRow.clickable
-                                        ? Qt.PointingHandCursor
-                                        : Qt.ArrowCursor
-                                    onClicked: if (planRow.clickable)
-                                        root.togglePlanBlock(planRow.block)
-                                }
-                            }
-                        }
-                    }
                 }
             }
 
